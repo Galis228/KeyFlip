@@ -40,7 +40,7 @@ static class T {
     Check("vjz",EN,"моя",enru);
     Check("Ntrcn",EN,"Текст",enru);
     CF("ПРивет",true,false,"Привет"); CF("ПРивет,",true,false,"Привет,"); CF("ПРограммирование",true,false,"Программирование");
-    CF("HEllo",true,false,"Hello"); CF("США",true,false,null); CF("IPhone",true,false,"Iphone"); CF("ПРи",true,false,null); CF("Привет",true,false,null);
+    CF("HEllo",true,false,"Hello"); CF("США",true,false,null); CF("IPhone",true,false,"Iphone"); CF("ПРи",true,false,"При"); CF("ГРр",true,false,null); CF("Привет",true,false,null);
     CF("пРИВЕТ",false,true,"Привет"); CF("пРИВЕТ!",false,true,"Привет!"); CF("iPHONE",false,true,"Iphone"); CF("ПРИВЕТ",true,true,null); CF("ПРивет",false,false,null);
     TG("ПРИВЕТ, КАК ДЕЛА? ВСЁ ХОРОШО.","Привет, как дела? Всё хорошо."); TG("HELLO, I AM HERE","Hello, I am here"); TG("Привет","ПРИВЕТ"); TG("123","123");
     Console.WriteLine("fails "+fails);
