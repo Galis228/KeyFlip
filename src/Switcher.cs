@@ -114,7 +114,8 @@ namespace KeyFlip
 
         readonly Settings S;
         readonly Control ui;
-        public List<Layout> Layouts = new List<Layout>();
+        public List<Layout> All = new List<Layout>();      // все раскладки Windows
+        public List<Layout> Layouts = new List<Layout>();  // по одной на язык: en / ru / uk
         public readonly List<JournalEntry> Journal = new List<JournalEntry>();
         public event Action<JournalEntry> Converted;
 
@@ -152,7 +153,11 @@ namespace KeyFlip
 
         public void RefreshLayouts()
         {
-            Layouts = Layout.Installed();
+            All = Layout.Installed();
+            var uniq = new List<Layout>();
+            foreach (var l in All)
+                if (l.Lang != null && !uniq.Any(u => u.Lang == l.Lang)) uniq.Add(l);
+            Layouts = uniq;
             if (Layouts.Any(l => l.Lang == "ru")) preferCyr = "ru";
             else if (Layouts.Any(l => l.Lang == "uk")) preferCyr = "uk";
         }
@@ -161,7 +166,7 @@ namespace KeyFlip
 
         public Layout Find(IntPtr hkl)
         {
-            foreach (var l in Layouts) if (l.Hkl == hkl) return l;
+            foreach (var l in All) if (l.Hkl == hkl) return l.Lang != null ? l : null;
             string lang = Layout.LangOf(hkl);
             foreach (var l in Layouts) if (l.Lang == lang) return l;
             return null;
@@ -298,7 +303,7 @@ namespace KeyFlip
             if (L == null || !S.AutoSwitch || !Lexicon.Loaded) return false;
 
             var enabled = Enabled;
-            if (!enabled.Contains(L)) return false;
+            if (!enabled.Any(x => x.Lang == L.Lang)) return false;
             Layout target = Detector.Decide(keys, L, enabled, preferCyr, S.CyrToCyr, S.Never);
 
             if (target == null)
@@ -392,12 +397,12 @@ namespace KeyFlip
             }
             else
             {
-                int idx = enabled.IndexOf(lastShown);
+                int idx = enabled.FindIndex(x => x.Lang == lastShown.Lang);
                 target = null;
                 for (int i = 1; i <= enabled.Count; i++)
                 {
                     var c = enabled[(Math.Max(idx, 0) + i) % enabled.Count];
-                    if (c != lastShown && c.Render(lastKeys) != shownText) { target = c; break; }
+                    if (c.Lang != lastShown.Lang && c.Render(lastKeys) != shownText) { target = c; break; }
                 }
                 if (target == null) return;
             }

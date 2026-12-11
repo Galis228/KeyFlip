@@ -173,7 +173,7 @@ namespace KeyFlip
             {
                 var l = app.Switcher.Layouts.FirstOrDefault(x => x.Lang == lang);
                 string name = lang == "en" ? "English" : lang == "ru" ? "Русский" : "Українська";
-                string desc = l != null ? "Раскладка установлена в Windows" : "Раскладка не добавлена в Windows — добавьте её в параметрах языка";
+                string desc = l != null ? "Раскладка клавиатуры найдена в Windows" : "Клавиатура не найдена. Язык может быть добавлен без клавиатуры: «…» у языка → Параметры языка → Клавиатуры → Добавить клавиатуру";
                 string lg = lang;
                 var row = ToggleRow(null, name, desc, l != null && S.LangOn(lang), v => S.SetLang(lg, v));
                 row.RightCtl.Enabled = l != null;
@@ -181,6 +181,8 @@ namespace KeyFlip
                 card.Controls.Add(row);
             }
             list.Add(card);
+            string found = string.Join(",  ", app.Switcher.All.Select(x => (x.Lang == null ? "не поддерживается" : (x.Lang == "uk" ? "UA" : x.Lang.ToUpperInvariant())) + " (" + x.HklText + ")"));
+            list.Add(MakeCard(new Row("\uE765", "Клавиатуры, которые видит KeyFlip", found.Length > 0 ? found : "Не найдено ни одной", null)));
             list.Add(Header("Русский и украинский"));
             list.Add(MakeCard(
                 ToggleRow("", "Исправлять между русским и украинским", "Например, «привыт» → «привіт». Включайте, если пишете на обоих языках и часто путаете эти две раскладки. Если установлены обе, при исправлении с английского KeyFlip выбирает язык по словарю и по тому, на каком вы писали последним.", S.CyrToCyr, v => S.CyrToCyr = v),

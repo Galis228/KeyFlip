@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("KeyFlip")]
 [assembly: System.Reflection.AssemblyProduct("KeyFlip")]
 [assembly: System.Reflection.AssemblyDescription("Автоматический переключатель раскладки")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
 
 namespace KeyFlip
 {
@@ -145,11 +145,8 @@ namespace KeyFlip
             {
                 var arr = new IntPtr[64];
                 int n = Native.GetKeyboardLayoutList(64, arr);
-                if (n != Switcher.Layouts.Count || !Switcher.Layouts.All(l => arr.Take(n).Contains(l.Hkl)))
-                {
-                    var langs = arr.Take(n).Select(Layout.LangOf).Where(x => x != null).Distinct().Count();
-                    if (langs != Switcher.Layouts.Count) Switcher.RefreshLayouts();
-                }
+                var all = Switcher.All;
+                if (n != all.Count || !all.All(l => arr.Take(n).Contains(l.Hkl))) Switcher.RefreshLayouts();
             }
             RefreshTray();
         }

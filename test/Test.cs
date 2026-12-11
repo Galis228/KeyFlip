@@ -14,6 +14,7 @@ static class T {
   }
   static void Main(){
     Console.OutputEncoding=System.Text.Encoding.UTF8; var t=DateTime.Now; Lexicon.Load(); Console.WriteLine("load ms "+(DateTime.Now-t).TotalMilliseconds+" "+Lexicon.Loaded);
+    foreach(var l in new[]{EN,RU,UK}) { bool ok=l.Detected==l.Lang; if(!ok) fails++; Console.WriteLine((ok?"ok   ":"FAIL ")+"detect "+l.Lang+" -> "+l.Detected); }
     var all=new[]{EN,RU,UK}; var enru=new[]{EN,RU}; var enuk=new[]{EN,UK};
     Check("ghbdtn",EN,"привет",enru); Check("ghbdtn",EN,"привет",all);
     Check("ghbdsn",EN,"привіт",enuk); Check("ghbdsn",EN,"привіт",all);

@@ -49,9 +49,9 @@ namespace KeyFlip
             return null;
         }
 
-        public Layout(IntPtr hkl, string lang)
+        public Layout(IntPtr hkl)
         {
-            Hkl = hkl; Lang = lang;
+            Hkl = hkl;
             var state = new byte[256];
             var sb = new StringBuilder(8);
             for (int vk = 0x20; vk < 0xE0; vk++)
@@ -73,7 +73,24 @@ namespace KeyFlip
                     if (r >= 1 && sb.Length > 0 && sb[0] >= 0x20 && sb[0] != 0x7F) map[vk * 2 + sh] = sb[0];
                 }
             }
+            Lang = DetectLang() ?? LangOf(hkl);
         }
+
+        /// <summary>Язык по буквам, которые раскладка реально печатает (а не по коду языка Windows).</summary>
+        public string Detected { get { return DetectLang(); } }
+
+        string DetectLang()
+        {
+            char q = map['Q' * 2], w = map['W' * 2], y = map['Y' * 2], z = map['Z' * 2], s = map['S' * 2];
+            if (q == 'q' && w == 'w' && y == 'y' && z == 'z') return "en";
+            if (q != 'й' || w != 'ц') return null;
+            for (int i = 0; i < map.Length; i++) if (map[i] == 'ў') return null; // белорусская
+            if (s == 'і') return "uk";
+            if (s == 'ы') return "ru";
+            return null;
+        }
+
+        public string HklText { get { return ((long)Hkl & 0xFFFFFFFFL).ToString("X8"); } }
 
         public char Char(Stroke s)
         {
@@ -99,17 +116,15 @@ namespace KeyFlip
             s = new Stroke(); return false;
         }
 
+        /// <summary>Все раскладки клавиатуры Windows; Lang == null — язык не поддерживается.</summary>
         public static List<Layout> Installed()
         {
             var res = new List<Layout>();
             var arr = new IntPtr[64];
             int n = Native.GetKeyboardLayoutList(64, arr);
-            var seen = new HashSet<string>();
             for (int i = 0; i < n; i++)
             {
-                string lang = LangOf(arr[i]);
-                if (lang == null || !seen.Add(lang)) continue;
-                try { res.Add(new Layout(arr[i], lang)); } catch { }
+                try { res.Add(new Layout(arr[i])); } catch { }
             }
             return res;
         }
@@ -214,7 +229,7 @@ namespace KeyFlip
             Layout best = null; double bestScore = double.MinValue;
             foreach (var l in langs)
             {
-                if (l == cur) continue;
+                if (l == cur || l.Lang == cur.Lang) continue;
                 bool cyr = cur.Lang != "en" && l.Lang != "en";
                 if (cyr && !cyrToCyr) continue;
                 string t = Core(l.Render(keys));
