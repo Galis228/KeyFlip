@@ -41,33 +41,60 @@ namespace KeyFlip
             return new Version(v.Major, v.Minor, Math.Max(v.Build, 0), 0);
         }
 
-        /// <summary>Последний релиз на GitHub (бросает исключение при ошибке сети).</summary>
+        /// <summary>
+        /// Последний релиз на GitHub (бросает исключение при ошибке сети).
+        /// Версию узнаём по редиректу github.com/…/releases/latest — у него нет лимита
+        /// в 60 запросов в час, как у api.github.com. API нужен только для описания изменений.
+        /// </summary>
         public static ReleaseInfo Latest()
         {
-            var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + Repo + "/releases/latest");
+            var req = (HttpWebRequest)WebRequest.Create(RepoUrl + "/releases/latest");
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) KeyFlip-Updater";
+            req.AllowAutoRedirect = false;
+            req.Method = "HEAD";
+            req.Timeout = 15000;
+            string location;
+            using (var resp = GetResponse(req)) location = resp.Headers["Location"] ?? "";
+            int i = location.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+            if (i < 0) throw new Exception("на GitHub пока нет релизов");
+            var r = new ReleaseInfo();
+            r.Tag = Uri.UnescapeDataString(location.Substring(i + "/releases/tag/".Length).Trim('/'));
+            r.Version = ParseTag(r.Tag);
+            r.PageUrl = RepoUrl + "/releases/tag/" + r.Tag;
+            r.DownloadUrl = RepoUrl + "/releases/download/" + r.Tag + "/" + AssetName;
+            r.Notes = "";
+            if (IsNewer(r))
+            {
+                try { r.Notes = Notes(r.Tag); } catch { }   // необязательно: при лимите API просто без описания
+            }
+            return r;
+        }
+
+        static string Notes(string tag)
+        {
+            var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + Repo + "/releases/tags/" + Uri.EscapeDataString(tag));
             req.UserAgent = "KeyFlip-Updater";
             req.Accept = "application/vnd.github+json";
-            req.Timeout = 15000;
-            string json;
+            req.Timeout = 10000;
             using (var resp = req.GetResponse())
             using (var rd = new StreamReader(resp.GetResponseStream()))
-                json = rd.ReadToEnd();
+            {
+                var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(rd.ReadToEnd());
+                return d.ContainsKey("body") ? Convert.ToString(d["body"]) : "";
+            }
+        }
 
-            var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
-            var r = new ReleaseInfo();
-            r.Tag = Convert.ToString(d["tag_name"]);
-            r.Version = ParseTag(r.Tag);
-            r.Notes = d.ContainsKey("body") ? Convert.ToString(d["body"]) : "";
-            r.PageUrl = d.ContainsKey("html_url") ? Convert.ToString(d["html_url"]) : RepoUrl + "/releases";
-            object assets;
-            if (d.TryGetValue("assets", out assets) && assets is object[])
-                foreach (var o in (object[])assets)
-                {
-                    var a = o as Dictionary<string, object>;
-                    if (a != null && string.Equals(Convert.ToString(a["name"]), AssetName, StringComparison.OrdinalIgnoreCase))
-                        r.DownloadUrl = Convert.ToString(a["browser_download_url"]);
-                }
-            return r;
+        /// <summary>GetResponse, который не считает редирект 3xx ошибкой.</summary>
+        static HttpWebResponse GetResponse(HttpWebRequest req)
+        {
+            try { return (HttpWebResponse)req.GetResponse(); }
+            catch (WebException ex)
+            {
+                var resp = ex.Response as HttpWebResponse;
+                if (resp != null && (int)resp.StatusCode >= 300 && (int)resp.StatusCode < 400) return resp;
+                if (resp != null) throw new Exception("GitHub ответил " + (int)resp.StatusCode + " " + resp.StatusDescription);
+                throw;
+            }
         }
 
         public static bool IsNewer(ReleaseInfo r)
@@ -85,7 +112,7 @@ namespace KeyFlip
             if (File.Exists(tmp)) File.Delete(tmp);
 
             var req = (HttpWebRequest)WebRequest.Create(r.DownloadUrl);
-            req.UserAgent = "KeyFlip-Updater";
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) KeyFlip-Updater";
             req.Timeout = 30000;
             using (var resp = req.GetResponse())
             using (var src = resp.GetResponseStream())
