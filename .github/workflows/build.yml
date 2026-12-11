@@ -6,6 +6,10 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза, например 1.0.1 (пусто — только сборка)'
+        required: false
 
 permissions:
   contents: write
@@ -16,12 +20,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Determine version
+        id: ver
         shell: pwsh
         run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
-          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag must look like v1.2.3" }
+          $v = ''
+          if ('${{ github.ref }}' -like 'refs/tags/v*') { $v = '${{ github.ref_name }}'.TrimStart('v') }
+          elseif ('${{ github.event_name }}' -eq 'workflow_dispatch') { $v = '${{ github.event.inputs.version }}'.Trim().TrimStart('v') }
+          if ($v -and $v -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Set version
+        if: steps.ver.outputs.version != ''
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
           $src = Get-Content src/App.cs -Raw -Encoding UTF8
           $src = $src -replace 'Version\("[0-9.]+"\)', ('Version("' + $v + '.0")')
           [IO.File]::WriteAllText("$PWD/src/App.cs", $src, [Text.UTF8Encoding]::new($true))
@@ -46,8 +59,8 @@ jobs:
           path: KeyFlip.exe
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.ver.outputs.version != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create '${{ github.ref_name }}' KeyFlip.exe KeyFlip-win.zip --title 'KeyFlip ${{ github.ref_name }}' --generate-notes
+        run: gh release create 'v${{ steps.ver.outputs.version }}' KeyFlip.exe KeyFlip-win.zip --target '${{ github.sha }}' --title 'KeyFlip ${{ steps.ver.outputs.version }}' --generate-notes
