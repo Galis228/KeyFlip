@@ -271,3 +271,84 @@ namespace KeyFlip
         }
     }
 }
+
+namespace KeyFlip
+{
+    /// <summary>Исправление регистра: «ПРивет», «пРИВЕТ» (случайный Caps Lock), ВЕСЬ ТЕКСТ КАПСОМ.</summary>
+    static class CaseFix
+    {
+        static bool Letters(string s, int from)
+        {
+            for (int i = from; i < s.Length; i++) if (!char.IsLetter(s[i]) && s[i] != '\'' && s[i] != '-') return false;
+            return true;
+        }
+
+        /// <summary>Исправленное слово или null. capsLock — включён ли сейчас Caps Lock.</summary>
+        public static string Word(string full, string lang, bool twoCaps, bool capsAccident)
+        {
+            string c = Detector.Core(full);
+            if (c.Length < 3 || !Letters(c, 0)) return null;
+            int at = full.IndexOf(c, StringComparison.Ordinal);
+            string res = null;
+
+            // ДВе ЗАглавные: две первые большие, остальные (минимум две) маленькие
+            if (twoCaps && char.IsUpper(c[0]) && char.IsUpper(c[1]))
+            {
+                bool restLower = true; int lowers = 0;
+                for (int i = 2; i < c.Length; i++)
+                {
+                    if (char.IsUpper(c[i])) { restLower = false; break; }
+                    if (char.IsLower(c[i])) lowers++;
+                }
+                if (restLower && (lowers >= 2 || Lexicon.Zipf(c, lang) > 0))
+                    res = c.Substring(0, 1) + c.Substring(1).ToLower();
+            }
+
+            // пРИВЕТ: первая маленькая, остальные большие — признак случайного Caps Lock
+            if (capsAccident && char.IsLower(c[0]))
+            {
+                bool restUpper = true; int uppers = 0;
+                for (int i = 1; i < c.Length; i++)
+                {
+                    if (char.IsLower(c[i])) { restUpper = false; break; }
+                    if (char.IsUpper(c[i])) uppers++;
+                }
+                if (restUpper && uppers >= 2) res = char.ToUpper(c[0]) + c.Substring(1).ToLower();
+            }
+            return res == null ? null : full.Substring(0, at) + res + full.Substring(at + c.Length);
+        }
+
+        public static bool IsAllUpper(string text)
+        {
+            bool any = false;
+            foreach (char ch in text)
+            {
+                if (char.IsLower(ch)) return false;
+                if (char.IsUpper(ch)) any = true;
+            }
+            return any;
+        }
+
+        /// <summary>ТЕКСТ КАПСОМ → «Текст как в предложении». Иначе — ВСЁ ЗАГЛАВНЫМИ.</summary>
+        public static string Toggle(string text)
+        {
+            if (!IsAllUpper(text)) return text.ToUpper();
+            var sb = new System.Text.StringBuilder(text.ToLower());
+            bool start = true;
+            for (int i = 0; i < sb.Length; i++)
+            {
+                char ch = sb[i];
+                if (char.IsLetter(ch))
+                {
+                    if (start) sb[i] = char.ToUpper(ch);
+                    start = false;
+                }
+                else if (ch == '.' || ch == '!' || ch == '?' || ch == '\n' || ch == '…') start = true;
+            }
+            // английское «I» как отдельное слово
+            string s = sb.ToString();
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"(?<![\p{L}'])i(?=['\s.,!?;:]|$)", "I");
+            return s;
+        }
+    }
+}

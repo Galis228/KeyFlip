@@ -158,6 +158,7 @@ namespace KeyFlip
             list.Add(MakeCard(
                 ToggleRow("", "Автоматическое исправление", "Если слово набрано не в той раскладке («ghbdtn»), KeyFlip сотрёт его, напишет правильно («привет») и переключит язык.", S.AutoSwitch, v => { S.AutoSwitch = v; hero.Invalidate(); }),
                 ToggleRow("", "Исправлять ДВе ЗАглавные", "Случайно зажатый Shift: «ПРивет» → «Привет».", S.FixTwoCaps, v => S.FixTwoCaps = v),
+                ToggleRow("\uE8E9", "Исправлять случайный Caps Lock", "«пРИВЕТ» → «Привет», и Caps Lock выключается.", S.FixCapsLock, v => S.FixCapsLock = v),
                 ToggleRow("", "Звук при исправлении", "Короткий мягкий щелчок.", S.Sound, v => S.Sound = v),
                 ToggleRow("", "Всплывающая подсказка", "Показывает у курсора, что именно было исправлено.", S.Popup, v => S.Popup = v),
                 ToggleRow("", "Запускать вместе с Windows", null, App.AutostartEnabled, v => App.SetAutostart(v))));
@@ -200,7 +201,9 @@ namespace KeyFlip
             r2.Keys = new[] { "Shift", "+", "Pause" };
             var r3 = ToggleRow("", "Двойное нажатие Shift", "Удобно на ноутбуках без клавиши Pause: дважды быстро нажмите Shift, чтобы исправить последнее слово.", S.DoubleShift, v => S.DoubleShift = v);
             r3.Keys = new[] { "Shift", "Shift" };
-            list.Add(MakeCard(r1, r2, r3));
+            var r4 = new Row("\uE8E9", "ТЕКСТ КАПСОМ → обычный текст", "Выделите текст и нажмите сочетание: «ПРИВЕТ, КАК ДЕЛА?» → «Привет, как дела?». Нажмите ещё раз — снова ЗАГЛАВНЫМИ. Без выделения меняется последнее слово.", null);
+            r4.Keys = new[] { "Alt", "+", "Pause" };
+            list.Add(MakeCard(r1, r2, r4, r3));
             list.Add(Header("Подсказка"));
             list.Add(MakeCard(new Row("", "Автоисправление срабатывает на пробеле, Enter и Tab", "Слова с цифрами, адреса почты и ссылки не трогаются. В полях паролей и в программах-исключениях KeyFlip ничего не исправляет.", null)));
             return list;
