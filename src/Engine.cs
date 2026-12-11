@@ -1,0 +1,258 @@
+// KeyFlip — раскладки клавиатуры и распознавание языка.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+
+namespace KeyFlip
+{
+    struct Stroke
+    {
+        public byte Vk;
+        public bool Shift, Caps;
+        public Stroke(int vk, bool shift, bool caps) { Vk = (byte)vk; Shift = shift; Caps = caps; }
+    }
+
+    class Layout
+    {
+        public IntPtr Hkl;
+        public string Lang;           // en / ru / uk
+        readonly char[] map = new char[512];
+
+        public string Code { get { return Lang == "uk" ? "UA" : Lang.ToUpperInvariant(); } }
+        public string Title
+        {
+            get { return Lang == "en" ? "English" : Lang == "ru" ? "Русский" : "Українська"; }
+        }
+
+        /// <summary>Раскладка из строк символов (порядок клавиш — как в KeyOrder). Для тестов.</summary>
+        public const string KeyOrder = "\u00C0\u0031\u0032\u0033\u0034\u0035\u0036\u0037\u0038\u0039\u0030\u00BD\u00BBQWERTYUIOP\u00DB\u00DD\u00DCASDFGHJKL\u00BA\u00DEZXCVBNM\u00BC\u00BE\u00BF";
+        public Layout(string lang, string lower, string upper)
+        {
+            Lang = lang; Hkl = new IntPtr(lang.GetHashCode());
+            for (int i = 0; i < KeyOrder.Length; i++)
+            {
+                map[KeyOrder[i] * 2] = lower[i];
+                map[KeyOrder[i] * 2 + 1] = upper[i];
+            }
+            map[0x20 * 2] = ' '; map[0x20 * 2 + 1] = ' ';
+        }
+
+        public static string LangOf(IntPtr hkl)
+        {
+            int id = (int)((long)hkl & 0x3FF);
+            if (id == 0x09) return "en";
+            if (id == 0x19) return "ru";
+            if (id == 0x22) return "uk";
+            return null;
+        }
+
+        public Layout(IntPtr hkl, string lang)
+        {
+            Hkl = hkl; Lang = lang;
+            var state = new byte[256];
+            var sb = new StringBuilder(8);
+            for (int vk = 0x20; vk < 0xE0; vk++)
+            {
+                if (vk >= 0x60 && vk <= 0x6F) continue; // цифровой блок — не трогаем
+                for (int sh = 0; sh < 2; sh++)
+                {
+                    Array.Clear(state, 0, 256);
+                    if (sh == 1) { state[0x10] = 0x80; state[0xA0] = 0x80; }
+                    uint scan = Native.MapVirtualKeyEx((uint)vk, 0, hkl);
+                    sb.Length = 0;
+                    int r = Native.ToUnicodeEx((uint)vk, scan, state, sb, 8, 4, hkl);
+                    if (r < 0)
+                    {   // мёртвая клавиша — сбрасываем её состояние
+                        Array.Clear(state, 0, 256); sb.Length = 0;
+                        Native.ToUnicodeEx(0x20, Native.MapVirtualKeyEx(0x20, 0, hkl), state, sb, 8, 4, hkl);
+                        continue;
+                    }
+                    if (r >= 1 && sb.Length > 0 && sb[0] >= 0x20 && sb[0] != 0x7F) map[vk * 2 + sh] = sb[0];
+                }
+            }
+        }
+
+        public char Char(Stroke s)
+        {
+            char c = map[s.Vk * 2 + (s.Shift ? 1 : 0)];
+            if (s.Caps && char.IsLetter(c)) c = char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c);
+            return c;
+        }
+
+        public bool Produces(int vk) { return map[vk * 2] != '\0' || map[vk * 2 + 1] != '\0'; }
+
+        public string Render(IList<Stroke> keys)
+        {
+            var sb = new StringBuilder(keys.Count);
+            foreach (var k in keys) { char c = Char(k); if (c != '\0') sb.Append(c); }
+            return sb.ToString();
+        }
+
+        /// <summary>Находит клавишу, которая в этой раскладке даёт символ c.</summary>
+        public bool Find(char c, out Stroke s)
+        {
+            for (int i = 0; i < map.Length; i++)
+                if (map[i] == c) { s = new Stroke(i / 2, (i & 1) == 1, false); return true; }
+            s = new Stroke(); return false;
+        }
+
+        public static List<Layout> Installed()
+        {
+            var res = new List<Layout>();
+            var arr = new IntPtr[64];
+            int n = Native.GetKeyboardLayoutList(64, arr);
+            var seen = new HashSet<string>();
+            for (int i = 0; i < n; i++)
+            {
+                string lang = LangOf(arr[i]);
+                if (lang == null || !seen.Add(lang)) continue;
+                try { res.Add(new Layout(arr[i], lang)); } catch { }
+            }
+            return res;
+        }
+    }
+
+    /// <summary>Частотные словари (Zipf) и триграммные модели en/ru/uk.</summary>
+    static class Lexicon
+    {
+        static readonly Dictionary<string, Dictionary<string, byte>> words = new Dictionary<string, Dictionary<string, byte>>();
+        static readonly Dictionary<string, Dictionary<string, short>> tri = new Dictionary<string, Dictionary<string, short>>();
+        public static bool Loaded;
+
+        public static void Load()
+        {
+            var asm = typeof(Lexicon).Assembly;
+            using (var s = asm.GetManifestResourceStream("dict.dat"))
+            {
+                if (s == null) return;
+                using (var gz = new GZipStream(s, CompressionMode.Decompress))
+                using (var rd = new StreamReader(gz, Encoding.UTF8))
+                {
+                    Dictionary<string, byte> w = null; Dictionary<string, short> t = null;
+                    string line;
+                    while ((line = rd.ReadLine()) != null)
+                    {
+                        if (line.StartsWith("#w "))
+                        { w = new Dictionary<string, byte>(); t = null; words[line.Substring(3)] = w; continue; }
+                        if (line.StartsWith("#t "))
+                        { t = new Dictionary<string, short>(); w = null; tri[line.Substring(3)] = t; continue; }
+                        int tab = line.IndexOf('\t');
+                        if (tab <= 0) continue;
+                        string k = line.Substring(0, tab);
+                        int v = int.Parse(line.Substring(tab + 1));
+                        if (w != null) { if (!w.ContainsKey(k)) w[k] = (byte)v; }
+                        else if (t != null) t[k] = (short)v;
+                    }
+                }
+            }
+            Loaded = true;
+        }
+
+        public static double Zipf(string word, string lang)
+        {
+            Dictionary<string, byte> d;
+            if (word.Length == 0 || !words.TryGetValue(lang, out d)) return 0;
+            byte z;
+            return d.TryGetValue(Norm(word), out z) ? z / 10.0 : 0;
+        }
+
+        public static double Tri(string word, string lang)
+        {
+            Dictionary<string, short> d;
+            if (!tri.TryGetValue(lang, out d)) return -20;
+            string s = "^" + Norm(word) + "$";
+            int n = s.Length - 2; double sum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                short v;
+                sum += d.TryGetValue(s.Substring(i, 3), out v) ? v / 10.0 : -17.0;
+            }
+            return sum / n;
+        }
+
+        public static string Norm(string w) { return w.ToLowerInvariant().Replace('’', '\'').Replace('ʼ', '\''); }
+    }
+
+    /// <summary>Решает, набрано ли слово не в той раскладке.</summary>
+    static class Detector
+    {
+        const string Trail = ".,!?;:)]}»\"'…";
+        const string Lead = "([{«\"'";
+
+        public static string Core(string s)
+        {
+            int a = 0, b = s.Length;
+            while (a < b && Lead.IndexOf(s[a]) >= 0) a++;
+            while (b > a && Trail.IndexOf(s[b - 1]) >= 0) b--;
+            return s.Substring(a, b - a);
+        }
+
+        static bool WordLike(string t)
+        {
+            if (t.Length == 0) return false;
+            foreach (char c in t) if (!char.IsLetter(c) && c != '\'' && c != '-' && c != '’') return false;
+            return char.IsLetter(t[0]);
+        }
+
+        static double MinZipf(int len) { return len <= 1 ? 99 : len == 2 ? 4.2 : len == 3 ? 3.3 : 0; }
+
+        /// <summary>Возвращает раскладку, в которой слово надо было набрать, или null.</summary>
+        public static Layout Decide(IList<Stroke> keys, Layout cur, IList<Layout> langs, string preferCyr, bool cyrToCyr, ICollection<string> never)
+        {
+            string full = cur.Render(keys);
+            if (full.Length < 2) return null;
+            foreach (char c in full) if (char.IsDigit(c) || c == '@' || c == '_' || c == '#') return null;
+            if (full.Contains("://") || full.StartsWith("www")) return null;
+            string src = Core(full);
+            if (never.Contains(Lexicon.Norm(src))) return null;
+            double zs = WordLike(src) ? Lexicon.Zipf(src, cur.Lang) : 0;
+            if (src.Length == 1 && "aiAI".IndexOf(src[0]) < 0) zs = 0;
+
+            Layout best = null; double bestScore = double.MinValue;
+            foreach (var l in langs)
+            {
+                if (l == cur) continue;
+                bool cyr = cur.Lang != "en" && l.Lang != "en";
+                if (cyr && !cyrToCyr) continue;
+                string t = Core(l.Render(keys));
+                if (t.Length < 2 || !WordLike(t) || Lexicon.Norm(t) == Lexicon.Norm(src)) continue;
+                if (never.Contains(Lexicon.Norm(t))) continue;
+                double zt = Lexicon.Zipf(t, l.Lang);
+                double bonus = l.Lang == preferCyr ? 0.7 : 0;
+                double need = cyr ? 2.5 : 1.5;
+                if (zt > 0 && zt >= MinZipf(t.Length) && zt - zs >= need && (!cyr || zs == 0))
+                {
+                    if (zt + bonus > bestScore) { bestScore = zt + bonus; best = l; }
+                    continue;
+                }
+                if (cyr || zs > 0 || t.Length < 4) continue;
+                double ss = src.Length >= 2 ? Lexicon.Tri(src, cur.Lang) : -20;
+                double st = Lexicon.Tri(t, l.Lang);
+                if (ss < -9.5 && st - ss > 3.0)
+                {
+                    double sc = st - ss - 10 + bonus * 0.3;
+                    if (sc > bestScore) { bestScore = sc; best = l; }
+                }
+            }
+            return best;
+        }
+
+        /// <summary>Оценка того, насколько текст похож на язык (для выделенного текста).</summary>
+        public static double TextScore(string text, string lang)
+        {
+            double s = 0; int n = 0;
+            foreach (var raw in text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string w = Core(raw);
+                if (w.Length == 0) continue;
+                double z = Lexicon.Zipf(w, lang);
+                s += z > 0 ? 3 + z : (w.Length >= 2 && WordLike(w) ? Math.Max(-6, Lexicon.Tri(w, lang) + 6) : -3);
+                n++;
+            }
+            return n == 0 ? -99 : s / n;
+        }
+    }
+}
