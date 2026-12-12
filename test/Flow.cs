@@ -1,0 +1,67 @@
+// Сквозные тесты обработки слова (без Windows: ввод перехватывается в Native.Sent).
+using System; using System.Collections.Generic; using System.Text; using KeyFlip;
+static class Flow {
+  static int fails = 0;
+  static Layout EN = new Layout("en", "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./", "~!@#$%^&*()_+QWERTYUIOP{}|ASDFGHJKL:\"ZXCVBNM<>?");
+  static Layout RU = new Layout("ru", "ё1234567890-=йцукенгшщзхъ\\фывапролджэячсмитьбю.", "Ё!\"№;%:?*()_+ЙЦУКЕНГШЩЗХЪ/ФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,");
+  // текст -> нажатия; caps — включён ли Caps Lock (тогда буквы без Shift — заглавные)
+  static List<Stroke> Keys(string text, Layout l, bool caps) {
+    var r = new List<Stroke>();
+    foreach (char c in text) {
+      Stroke k; char want = c;
+      if (caps && char.IsLetter(c)) want = char.IsUpper(c) ? char.ToLower(c) : char.ToUpper(c);
+      if (!l.Find(want, out k)) throw new Exception("no key for " + c);
+      k.Caps = caps; r.Add(k);
+    }
+    return r;
+  }
+  // Применяет записанный ввод к строке на экране
+  static string Apply(string screen) {
+    var sb = new StringBuilder(screen); bool caps = false;
+    foreach (var i in Native.Sent) {
+      var k = i.u.ki; bool up = (k.dwFlags & Native.KEYEVENTF_KEYUP) != 0;
+      if (up) continue;
+      if ((k.dwFlags & Native.KEYEVENTF_UNICODE) != 0) sb.Append((char)k.wScan);
+      else if (k.wVk == 0x08) { if (sb.Length > 0) sb.Length--; }
+      else if (k.wVk == 0x0D) sb.Append('\n');
+      else if (k.wVk == 0x14) caps = true;
+    }
+    return sb.ToString() + (caps ? "  [CapsLock выкл]" : "");
+  }
+  static Switcher New(Settings s) { return new Switcher(s, new List<Layout> { EN, RU }); }
+  static void Case(string name, Switcher sw, string typed, Layout l, bool caps, string screenBefore, string expect) {
+    Native.Sent = new List<Native.INPUT>(); Native.SimCaps = caps; sw.TestCapsOn = caps;
+    var keys = Keys(typed, l, caps);
+    string screen = screenBefore + l.Render(keys);
+    bool sup = sw.TestWord(keys, l, 0x20);
+    string got = sup ? Apply(screen) : screen + " ";
+    bool ok = got == expect; if (!ok) fails++;
+    Console.WriteLine((ok ? "ok   " : "FAIL ") + name + ": «" + got + "»" + (ok ? "" : "  ожидалось «" + expect + "»"));
+  }
+  static void Main() {
+    Console.OutputEncoding = Encoding.UTF8; Lexicon.Load(); Native.Sent = new List<Native.INPUT>();
+    var s = new Settings(); var sw = New(s);
+    Case("раскладка", sw, "ghbdtn", EN, false, "", "привет ");
+    Case("две заглавные", sw, "ПРивет", RU, false, "", "Привет ");
+    Case("две заглавные + запятая", sw, "ПРивет,", RU, false, "", "Привет, ");
+    Case("две заглавные, автопереключение выкл", New(new Settings { AutoSwitch = false }), "ПРивет", RU, false, "", "Привет ");
+    Case("caps lock, начало", New(s), "ПРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");
+    sw = New(s);
+    Case("caps lock, первое слово", sw, "КАК", RU, true, "", "Как   [CapsLock выкл]");
+    Case("caps lock, середина", sw, "ДЕЛА?", RU, true, "Как ", "Как дела?   [CapsLock выкл]");
+    Case("caps lock, после ?", sw, "ХОРОШО", RU, true, "Как дела? ", "Как дела? Хорошо   [CapsLock выкл]");
+    Case("пРИВЕТ", New(s), "пРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");
+    Case("капс через Shift не трогаем", New(s), "ПРИВЕТ", RU, false, "", "ПРИВЕТ ");
+    Case("caps lock + не та раскладка", New(s), "GHBDTN", EN, true, "", "Привет   [CapsLock выкл]");
+    Case("caps lock выкл. в настройках", New(new Settings { FixAllCaps = false }), "ПРИВЕТ", RU, true, "", "ПРИВЕТ ");
+    // отмена клавишей
+    sw = New(s);
+    Case("caps lock для отмены", sw, "ПРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");
+    Native.Sent = new List<Native.INPUT>(); sw.TestPause();
+    string undo = Apply("Привет ");
+    bool okU = undo == "ПРИВЕТ "; if (!okU) fails++;
+    Console.WriteLine((okU ? "ok   " : "FAIL ") + "отмена: «" + undo + "»");
+    Console.WriteLine("flow fails " + fails);
+    Environment.Exit(fails == 0 ? 0 : 1);
+  }
+}

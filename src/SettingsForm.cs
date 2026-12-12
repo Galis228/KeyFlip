@@ -159,6 +159,7 @@ namespace KeyFlip
                 ToggleRow("", "Автоматическое исправление", "Если слово набрано не в той раскладке («ghbdtn»), KeyFlip сотрёт его, напишет правильно («привет») и переключит язык.", S.AutoSwitch, v => { S.AutoSwitch = v; hero.Invalidate(); }),
                 ToggleRow("", "Исправлять ДВе ЗАглавные", "Случайно зажатый Shift: «ПРивет» → «Привет».", S.FixTwoCaps, v => S.FixTwoCaps = v),
                 ToggleRow("\uE8E9", "Исправлять случайный Caps Lock", "«пРИВЕТ» → «Привет», и Caps Lock выключается.", S.FixCapsLock, v => S.FixCapsLock = v),
+                ToggleRow("\uE8E9", "ТЕКСТ С CAPS LOCK → обычный текст", "Слово, набранное с включённым Caps Lock, становится обычным («ПРИВЕТ» → «Привет» в начале предложения, иначе «привет»), а Caps Lock выключается. Чтобы писать капсом, держите Shift — такой текст не трогается. Отмена — клавишей исправления последнего слова.", S.FixAllCaps, v => S.FixAllCaps = v),
                 ToggleRow("", "Звук при исправлении", "Короткий мягкий щелчок.", S.Sound, v => S.Sound = v),
                 ToggleRow("", "Всплывающая подсказка", "Показывает у курсора, что именно было исправлено.", S.Popup, v => S.Popup = v),
                 ToggleRow("", "Запускать вместе с Windows", null, App.AutostartEnabled, v => App.SetAutostart(v))));

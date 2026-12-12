@@ -318,6 +318,20 @@ namespace KeyFlip
             return res == null ? null : full.Substring(0, at) + res + full.Substring(at + c.Length);
         }
 
+        /// <summary>
+        /// Слово, набранное с включённым Caps Lock («ПРИВЕТ»): строчными, а в начале
+        /// предложения — с заглавной. null — не похоже на слово.
+        /// </summary>
+        public static string CapsWord(string full, bool sentenceStart)
+        {
+            string c = Detector.Core(full);
+            if (c.Length < 2 || !Letters(c, 0) || !IsAllUpper(c)) return null;
+            int at = full.IndexOf(c, StringComparison.Ordinal);
+            string low = c.ToLower();
+            if (sentenceStart) low = char.ToUpper(low[0]) + low.Substring(1);
+            return full.Substring(0, at) + low + full.Substring(at + c.Length).ToLower();
+        }
+
         public static bool IsAllUpper(string text)
         {
             bool any = false;

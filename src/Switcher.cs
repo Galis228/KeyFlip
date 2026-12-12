@@ -15,6 +15,7 @@ namespace KeyFlip
         public bool CyrToCyr = false;      // переключать между русским и украинским
         public bool FixTwoCaps = true;     // ДВе заглавные -> Две заглавные
         public bool FixCapsLock = true;    // пРИВЕТ -> Привет и выключить Caps Lock
+        public bool FixAllCaps = true;     // ПРИВЕТ, набранное с Caps Lock -> привет / Привет
         public string HkLast = "Pause";        // исправить последнее слово
         public string HkSel = "Shift+Pause";   // исправить выделенный текст
         public string HkCase = "Alt+Pause";    // КАПС ↔ обычный текст
@@ -67,6 +68,7 @@ namespace KeyFlip
                             case "CyrToCyr": s.CyrToCyr = b; break;
                             case "FixTwoCaps": s.FixTwoCaps = b; break;
                             case "FixCapsLock": s.FixCapsLock = b; break;
+                            case "FixAllCaps": s.FixAllCaps = b; break;
                             case "PauseKey": if (!b) pauseOff = true; break;
                             case "HkLast": s.HkLast = v; sawHk = true; break;
                             case "HkSel": s.HkSel = v; sawHk = true; break;
@@ -98,7 +100,7 @@ namespace KeyFlip
                 Directory.CreateDirectory(Dir);
                 Func<bool, string> B = x => x ? "1" : "0";
                 File.WriteAllLines(FilePath, new[] {
-                    "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock),
+                    "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock), "FixAllCaps=" + B(FixAllCaps),
                     "HkLast=" + HkLast, "HkSel=" + HkSel, "HkCase=" + HkCase, "HkAuto=" + HkAuto, "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
                     "Popup=" + B(Popup), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
                     "ExcludedApps=" + ExcludedApps.Replace("\r", "").Replace("\n", ","), "Fixed=" + Fixed,
@@ -168,6 +170,19 @@ namespace KeyFlip
             msHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, msProc, mod, 0);
         }
 
+        /// <summary>Для тестов: без хуков, с заданными раскладками.</summary>
+        public Switcher(Settings s, List<Layout> layouts)
+        {
+            S = s; All = layouts; Layouts = layouts;
+            LoadHotkeys();
+        }
+        public Layout SwitchedTo;
+
+        /// <summary>Для тестов: слово из нажатий, затем разделитель vk.</summary>
+        public bool TestWord(List<Stroke> keys, Layout l, int vk) { cur = keys; return FinishWord(vk, l); }
+        public bool TestCapsOn { get { return capsOn; } set { capsOn = value; } }
+        public void TestPause() { ConvertLast(); }
+
         public void Dispose()
         {
             if (kbHook != IntPtr.Zero) Native.UnhookWindowsHookEx(kbHook);
@@ -196,7 +211,10 @@ namespace KeyFlip
             return null;
         }
 
-        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; }
+        bool sentenceStart = true;   // следующее слово начинает предложение
+        string lastCaseOrig;         // слово до исправления регистра — для отмены клавишей
+
+        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; }
 
         bool IsExcluded(IntPtr hwnd)
         {
@@ -309,13 +327,20 @@ namespace KeyFlip
                 if (cur.Count > 0) sup = FinishWord(vk, L);
                 else if (lastValid && vk == VK_SPACE) { lastTrail += " "; if (lastTrail.Length > 3) ResetAll(); }
                 if (vk != VK_SPACE) lastValid = false;
+                if (vk == VK_RETURN) sentenceStart = true;
                 return sup;
             }
             if (L == null) { ResetAll(); return false; }
 
             var st = new Stroke(vk, ShiftHeld || Native.IsDown(VK_SHIFT), capsOn);
             if (L.Char(st) == '\0') { ResetAll(); return false; }
-            if (cur.Count == 0) { lastValid = false; lastAuto = false; }
+            if (cur.Count == 0)
+            {
+                lastValid = false; lastAuto = false; lastCaseOrig = null;
+                capsOn = Native.CapsOn();   // сверяемся с системой в начале каждого слова
+                st.Caps = capsOn;
+                if (L.Char(st) == '\0') { ResetAll(); return false; }
+            }
             cur.Add(st);
             if (cur.Count > 40) ResetAll();
             return false;
@@ -337,21 +362,45 @@ namespace KeyFlip
 
             Layout shown = target ?? L;
             string oldText = L.Render(keys), newText = shown.Render(keys);
+            bool startOfSentence = sentenceStart;
+            string core = Detector.Core(newText);
+            sentenceStart = vk == VK_RETURN || (core.Length < newText.Length && ".!?…".IndexOf(newText[newText.Length - 1]) >= 0);
+
             string cased = CaseFix.Word(newText, shown.Lang, S.FixTwoCaps, S.FixCapsLock);
             bool capsAccident = cased != null && keys.Count > 0 && keys[0].Caps && S.FixCapsLock
-                                && char.IsLower(Detector.Core(newText).FirstOrDefault());
+                                && char.IsLower(core.FirstOrDefault());
+            if (cased == null && S.FixAllCaps && TypedWithCapsLock(keys, shown))
+            {
+                cased = CaseFix.CapsWord(newText, startOfSentence);
+                capsAccident = cased != null;
+            }
+            string beforeCase = newText;
             if (cased != null) { newText = cased; SetCase(keys, shown, newText); }
             if (target == null && cased == null) return false;
             if (Native.FocusIsPassword()) return false;
 
             Replace(oldText.Length, newText, vk);
-            if (capsAccident) TurnOffCaps();
+            if (capsAccident && capsOn) TurnOffCaps();
+            lastCaseOrig = cased != null ? beforeCase : null;
             if (target != null) SwitchTo(target);
             lastShown = shown; lastAuto = target != null;
             if (vk != VK_SPACE) lastValid = false;
             if (target != null && target.Lang != "en") preferCyr = target.Lang;
             Report(oldText, newText, shown, true);
             return true;
+        }
+
+        /// <summary>Все буквы слова набраны при включённом Caps Lock и без Shift.</summary>
+        static bool TypedWithCapsLock(List<Stroke> keys, Layout l)
+        {
+            int letters = 0;
+            foreach (var k in keys)
+            {
+                if (!char.IsLetter(l.Char(k))) continue;
+                if (!k.Caps || k.Shift) return false;
+                letters++;
+            }
+            return letters >= 2;
         }
 
         /// <summary>Подгоняет Shift у нажатий под исправленный регистр, чтобы Pause потом работал верно.</summary>
@@ -432,6 +481,7 @@ namespace KeyFlip
 
         void SwitchTo(Layout l)
         {
+            if (Native.Sent != null) { SwitchedTo = l; return; }
             IntPtr hwnd = Native.GetForegroundWindow();
             Native.PostMessage(hwnd, Native.WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, l.Hkl);
         }
@@ -442,7 +492,7 @@ namespace KeyFlip
             var e = new JournalEntry { Time = DateTime.Now, From = from, To = to, Lang = target != null ? target.Code : "Aa", Auto = auto };
             Journal.Insert(0, e);
             if (Journal.Count > 100) Journal.RemoveAt(Journal.Count - 1);
-            ui.BeginInvoke(new Action(() => { if (Converted != null) Converted(e); }));
+            if (ui != null) ui.BeginInvoke(new Action(() => { if (Converted != null) Converted(e); }));
         }
 
         /// <summary>Pause / двойной Shift: переделать последнее слово (повторно — следующая раскладка).</summary>
@@ -456,6 +506,16 @@ namespace KeyFlip
                 lastShown = L; lastOrig = L; lastTrail = ""; lastValid = true; lastAuto = false;
             }
             if (!lastValid || lastKeys == null || lastShown == null) return;
+
+            if (lastCaseOrig != null)
+            {   // отмена исправления регистра: вернуть слово как было набрано
+                string now = lastShown.Render(lastKeys), orig = lastCaseOrig;
+                lastCaseOrig = null; lastAuto = false;
+                SetCase(lastKeys, lastShown, orig);
+                Replace(now.Length + lastTrail.Length, orig + lastTrail, 0);
+                Report(now, orig, lastShown, false);
+                return;
+            }
 
             var enabled = Enabled;
             if (enabled.Count < 2) enabled = Layouts;

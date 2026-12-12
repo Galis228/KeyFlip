@@ -48,6 +48,8 @@ jobs:
         run: |
           "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:test\t.exe /resource:dict.dat,dict.dat /r:System.Drawing.dll /r:System.Core.dll /r:System.Windows.Forms.dll src\Engine.cs src\Native.cs src\Hotkeys.cs src\Controls.cs test\Test.cs
           test\t.exe
+          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:test\flow.exe /main:Flow /resource:dict.dat,dict.dat /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\*.cs test\Flow.cs
+          test\flow.exe
 
       - name: Package
         shell: pwsh

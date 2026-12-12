@@ -89,8 +89,13 @@ namespace KeyFlip
             return i;
         }
 
+        /// <summary>Тесты: если не null, ввод не отправляется в систему, а пишется сюда.</summary>
+        public static System.Collections.Generic.List<INPUT> Sent;
+        public static bool SimCaps;
+
         public static void Send(System.Collections.Generic.List<INPUT> list)
         {
+            if (Sent != null) { Sent.AddRange(list); return; }
             if (list.Count == 0) return;
             SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
         }
@@ -117,8 +122,8 @@ namespace KeyFlip
             }
         }
 
-        public static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-        public static bool CapsOn() { return (GetKeyState(0x14) & 1) != 0; }
+        public static bool IsDown(int vk) { return Sent == null && (GetAsyncKeyState(vk) & 0x8000) != 0; }
+        public static bool CapsOn() { return Sent != null ? SimCaps : (GetKeyState(0x14) & 1) != 0; }
 
         public static uint ForegroundThread(out IntPtr hwnd, out uint pid)
         {
@@ -128,6 +133,7 @@ namespace KeyFlip
 
         public static IntPtr CurrentLayout()
         {
+            if (Sent != null) return IntPtr.Zero;
             IntPtr hwnd; uint pid;
             uint tid = ForegroundThread(out hwnd, out pid);
             return GetKeyboardLayout(tid);
@@ -149,6 +155,7 @@ namespace KeyFlip
         /// <summary>Фокус в классическом поле ввода пароля?</summary>
         public static bool FocusIsPassword()
         {
+            if (Sent != null) return false;
             IntPtr hwnd; uint pid;
             uint tid = ForegroundThread(out hwnd, out pid);
             var gi = new GUITHREADINFO();
