@@ -212,9 +212,10 @@ namespace KeyFlip
         }
 
         bool sentenceStart = true;   // следующее слово начинает предложение
+        string prevWordLang;         // язык предыдущего слова (null — неизвестно)
         string lastCaseOrig;         // слово до исправления регистра — для отмены клавишей
 
-        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; }
+        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; prevWordLang = null; }
 
         bool IsExcluded(IntPtr hwnd)
         {
@@ -357,7 +358,7 @@ namespace KeyFlip
             Layout target = null;
             var enabled = Enabled;
             if (S.AutoSwitch && Lexicon.Loaded && enabled.Any(x => x.Lang == L.Lang))
-                target = Detector.Decide(keys, L, enabled, preferCyr, S.CyrToCyr, S.Never);
+                target = Detector.Decide(keys, L, enabled, preferCyr, S.CyrToCyr, S.Never, prevWordLang);
             if (target == null && L.Lang != "en") preferCyr = L.Lang;
 
             Layout shown = target ?? L;
@@ -375,6 +376,7 @@ namespace KeyFlip
                 capsAccident = cased != null;
             }
             string beforeCase = newText;
+            foreach (char ch in core) if (char.IsLetter(ch)) { prevWordLang = shown.Lang; break; }
             if (cased != null) { newText = cased; SetCase(keys, shown, newText); }
             if (target == null && cased == null) return false;
             if (Native.FocusIsPassword()) return false;

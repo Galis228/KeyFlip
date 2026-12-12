@@ -54,6 +54,15 @@ static class Flow {
     Case("капс через Shift не трогаем", New(s), "ПРИВЕТ", RU, false, "", "ПРИВЕТ ");
     Case("caps lock + не та раскладка", New(s), "GHBDTN", EN, true, "", "Привет   [CapsLock выкл]");
     Case("caps lock выкл. в настройках", New(new Settings { FixAllCaps = false }), "ПРИВЕТ", RU, true, "", "ПРИВЕТ ");
+    sw = New(s);
+    Case("одна буква в начале", sw, "z", EN, false, "", "я ");
+    Case("слово после неё", sw, "[jxe", EN, false, "я ", "я хочу ");
+    sw = New(s);
+    Case("английское слово", sw, "plan", EN, false, "", "plan ");
+    Case("plan b не трогаем", sw, "b", EN, false, "plan ", "plan b ");
+    sw = New(s);
+    Case("русское слово", sw, "кот", RU, false, "", "кот ");
+    Case("ghbdtn после русского", sw, "b", EN, false, "кот ", "кот и ");
     // отмена клавишей
     sw = New(s);
     Case("caps lock для отмены", sw, "ПРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");

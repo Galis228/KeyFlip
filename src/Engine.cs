@@ -217,12 +217,29 @@ namespace KeyFlip
         /// <summary>Возвращает раскладку, в которой слово надо было набрать, или null.</summary>
         public static Layout Decide(IList<Stroke> keys, Layout cur, IList<Layout> langs, string preferCyr, bool cyrToCyr, ICollection<string> never)
         {
+            return Decide(keys, cur, langs, preferCyr, cyrToCyr, never, null);
+        }
+
+        // Однобуквенные слова каждого языка
+        static string OneLetter(string lang)
+        {
+            return lang == "en" ? "ai" : lang == "ru" ? "вискуоая" : lang == "uk" ? "віузаояй" : "";
+        }
+
+        /// <summary>
+        /// prevLang — язык предыдущего слова в этом же месте (null — неизвестно). Нужен для
+        /// слов из одной буквы: «z» → «я», но «plan b» остаётся как есть.
+        /// </summary>
+        public static Layout Decide(IList<Stroke> keys, Layout cur, IList<Layout> langs, string preferCyr, bool cyrToCyr, ICollection<string> never, string prevLang)
+        {
             string full = cur.Render(keys);
-            if (full.Length < 2) return null;
+            if (full.Length < 1) return null;
             foreach (char c in full) if (char.IsDigit(c) || c == '@' || c == '_' || c == '#') return null;
             if (full.Contains("://") || full.StartsWith("www")) return null;
             string src = Core(full);
             if (never.Contains(Lexicon.Norm(src))) return null;
+            if (src.Length == 1) return DecideOne(keys, cur, langs, preferCyr, never, prevLang, src[0]);
+            if (full.Length < 2) return null;
             double zs = WordLike(src) ? Lexicon.Zipf(src, cur.Lang) : 0;
             if (src.Length == 1 && "aiAI".IndexOf(src[0]) < 0) zs = 0;
 
@@ -251,6 +268,23 @@ namespace KeyFlip
                     double sc = st - ss - 10 + bonus * 0.3;
                     if (sc > bestScore) { bestScore = sc; best = l; }
                 }
+            }
+            return best;
+        }
+
+        static Layout DecideOne(IList<Stroke> keys, Layout cur, IList<Layout> langs, string preferCyr, ICollection<string> never, string prevLang, char ch)
+        {
+            if (!char.IsLetter(ch)) return null;
+            if (OneLetter(cur.Lang).IndexOf(char.ToLowerInvariant(ch)) >= 0) return null; // это и так слово
+            if (prevLang == cur.Lang) return null;   // рядом слова на этом же языке: «plan b»
+            Layout best = null;
+            foreach (var l in langs)
+            {
+                if (l.Lang == cur.Lang || (cur.Lang != "en" && l.Lang != "en")) continue;
+                string t = Core(l.Render(keys));
+                if (t.Length != 1 || never.Contains(Lexicon.Norm(t))) continue;
+                if (OneLetter(l.Lang).IndexOf(char.ToLowerInvariant(t[0])) < 0) continue;
+                if (best == null || l.Lang == prevLang || (best.Lang != prevLang && l.Lang == preferCyr)) best = l;
             }
             return best;
         }
