@@ -15,7 +15,10 @@ namespace KeyFlip
         public bool CyrToCyr = false;      // переключать между русским и украинским
         public bool FixTwoCaps = true;     // ДВе заглавные -> Две заглавные
         public bool FixCapsLock = true;    // пРИВЕТ -> Привет и выключить Caps Lock
-        public bool PauseKey = true;       // Pause — последнее слово, Shift+Pause — выделение
+        public string HkLast = "Pause";        // исправить последнее слово
+        public string HkSel = "Shift+Pause";   // исправить выделенный текст
+        public string HkCase = "Alt+Pause";    // КАПС ↔ обычный текст
+        public string HkAuto = "";             // включить/выключить автоисправление
         public bool DoubleShift = false;   // двойной Shift — последнее слово
         public bool Sound = true;
         public bool Popup = true;
@@ -48,6 +51,7 @@ namespace KeyFlip
         public static Settings Load()
         {
             var s = new Settings();
+            bool pauseOff = false, sawHk = false;
             try
             {
                 if (File.Exists(FilePath))
@@ -63,7 +67,11 @@ namespace KeyFlip
                             case "CyrToCyr": s.CyrToCyr = b; break;
                             case "FixTwoCaps": s.FixTwoCaps = b; break;
                             case "FixCapsLock": s.FixCapsLock = b; break;
-                            case "PauseKey": s.PauseKey = b; break;
+                            case "PauseKey": if (!b) pauseOff = true; break;
+                            case "HkLast": s.HkLast = v; sawHk = true; break;
+                            case "HkSel": s.HkSel = v; sawHk = true; break;
+                            case "HkCase": s.HkCase = v; sawHk = true; break;
+                            case "HkAuto": s.HkAuto = v; sawHk = true; break;
                             case "DoubleShift": s.DoubleShift = b; break;
                             case "Sound": s.Sound = b; break;
                             case "Popup": s.Popup = b; break;
@@ -74,6 +82,7 @@ namespace KeyFlip
                             case "SkipVersion": s.SkipVersion = v; break;
                         }
                     }
+                if (pauseOff && !sawHk) s.HkLast = s.HkSel = s.HkCase = "";   // настройки версии 1.0/1.1
                 if (File.Exists(NeverPath))
                     foreach (var w in File.ReadAllLines(NeverPath))
                         if (w.Trim().Length > 0) s.Never.Add(Lexicon.Norm(w.Trim()));
@@ -90,7 +99,7 @@ namespace KeyFlip
                 Func<bool, string> B = x => x ? "1" : "0";
                 File.WriteAllLines(FilePath, new[] {
                     "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock),
-                    "PauseKey=" + B(PauseKey), "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
+                    "HkLast=" + HkLast, "HkSel=" + HkSel, "HkCase=" + HkCase, "HkAuto=" + HkAuto, "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
                     "Popup=" + B(Popup), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
                     "ExcludedApps=" + ExcludedApps.Replace("\r", "").Replace("\n", ","), "Fixed=" + Fixed,
                     "SkipVersion=" + SkipVersion });
@@ -120,6 +129,15 @@ namespace KeyFlip
         public List<Layout> Layouts = new List<Layout>();  // по одной на язык: en / ru / uk
         public readonly List<JournalEntry> Journal = new List<JournalEntry>();
         public event Action<JournalEntry> Converted;
+        public event Action<string> Notice;
+        Hotkey hkLast = new Hotkey(), hkSel = new Hotkey(), hkCase = new Hotkey(), hkAuto = new Hotkey();
+
+        /// <summary>Перечитать сочетания из настроек (после изменения в окне настроек).</summary>
+        public void LoadHotkeys()
+        {
+            hkLast = Hotkey.Parse(S.HkLast); hkSel = Hotkey.Parse(S.HkSel);
+            hkCase = Hotkey.Parse(S.HkCase); hkAuto = Hotkey.Parse(S.HkAuto);
+        }
 
         IntPtr kbHook, msHook;
         readonly Native.HookProc kbProc, msProc; // держим ссылки, чтобы GC не собрал делегаты
@@ -143,6 +161,7 @@ namespace KeyFlip
         {
             S = s; ui = uiInvoker;
             RefreshLayouts();
+            LoadHotkeys();
             kbProc = KbProc; msProc = MsProc;
             IntPtr mod = Native.GetModuleHandle(null);
             kbHook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, kbProc, mod, 0);
@@ -269,13 +288,7 @@ namespace KeyFlip
             if (hwnd != lastHwnd) { ResetAll(); lastHwnd = hwnd; excluded = IsExcluded(hwnd); }
             if (Paused || excluded) return false;
 
-            if (vk == VK_PAUSE && S.PauseKey)
-            {
-                if (Native.IsDown(VK_MENU)) { ReleaseAlt(); ui.BeginInvoke(new Action(ChangeCaseSelection)); }
-                else if (ShiftHeld || Native.IsDown(VK_SHIFT)) ui.BeginInvoke(new Action(ConvertSelection));
-                else ConvertLast();
-                return true;
-            }
+            if (!IsModifier(vk) && MatchHotkey(vk)) return true;
             if (IsModifier(vk)) return false;
             if (Native.IsDown(VK_CONTROL) || Native.IsDown(VK_MENU) || Native.IsDown(VK_LWIN) || Native.IsDown(VK_RWIN))
             { ResetAll(); return false; }
@@ -365,14 +378,39 @@ namespace KeyFlip
             capsOn = false;
         }
 
-        /// <summary>Отпускает Alt так, чтобы в программе не открылось меню.</summary>
-        void ReleaseAlt()
+        bool MatchHotkey(int vk)
+        {
+            bool ctrl = Native.IsDown(VK_CONTROL), alt = Native.IsDown(VK_MENU);
+            bool shift = ShiftHeld || Native.IsDown(VK_SHIFT), win = Native.IsDown(VK_LWIN) || Native.IsDown(VK_RWIN);
+            Func<Hotkey, bool> hit = h => !h.IsEmpty && h.Vk == vk && h.Ctrl == ctrl && h.Alt == alt && h.Shift == shift && h.Win == win;
+            if (hit(hkLast)) { ReleaseModifiers(); ConvertLast(); return true; }
+            if (hit(hkSel)) { ReleaseModifiers(); ui.BeginInvoke(new Action(ConvertSelection)); return true; }
+            if (hit(hkCase)) { ReleaseModifiers(); ui.BeginInvoke(new Action(ChangeCaseSelection)); return true; }
+            if (hit(hkAuto))
+            {
+                ReleaseModifiers();
+                S.AutoSwitch = !S.AutoSwitch;
+                ResetAll();
+                string text = S.AutoSwitch ? "Автоисправление включено" : "Автоисправление выключено";
+                ui.BeginInvoke(new Action(() => { S.Save(); if (Notice != null) Notice(text); }));
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Отпускает зажатые Ctrl/Alt/Shift/Win, чтобы наш ввод (Backspace, Ctrl+C, текст) не
+        /// смешался с ними, и гасит «одиночный Alt/Win», чтобы не открылось меню или «Пуск».
+        /// </summary>
+        void ReleaseModifiers()
         {
             var inp = new List<Native.INPUT>();
-            Native.AddTap(inp, 0xE8); // неназначенная клавиша — гасит «одиночный Alt»
-            if (Native.IsDown(0xA4)) Native.AddVk(inp, 0xA4, true);
-            if (Native.IsDown(0xA5)) Native.AddVk(inp, 0xA5, true);
+            bool altOrWin = Native.IsDown(VK_MENU) || Native.IsDown(VK_LWIN) || Native.IsDown(VK_RWIN);
+            if (altOrWin) Native.AddTap(inp, 0xE8); // неназначенная клавиша
+            foreach (int m in new[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, VK_LWIN, VK_RWIN })
+                if (Native.IsDown(m)) Native.AddVk(inp, m, true);
             Native.Send(inp);
+            lShift = rShift = false;
         }
 
         void Replace(int erase, string text, int vk)
@@ -488,8 +526,6 @@ namespace KeyFlip
                 try { backup = CloneClipboard(); } catch { }
                 uint seq = Native.GetClipboardSequenceNumber();
                 var inp = new List<Native.INPUT>();
-                if (Native.IsDown(VK_LSHIFT)) Native.AddVk(inp, VK_LSHIFT, true);
-                if (Native.IsDown(VK_RSHIFT)) Native.AddVk(inp, VK_RSHIFT, true);
                 Native.AddVk(inp, VK_LCONTROL, false); Native.AddTap(inp, 0x43); Native.AddVk(inp, VK_LCONTROL, true);
                 Native.Send(inp);
                 var sw = Stopwatch.StartNew();

@@ -195,17 +195,53 @@ namespace KeyFlip
         {
             var list = new List<Control>();
             list.Add(Header("Горячие клавиши"));
-            var r1 = ToggleRow("", "Исправить последнее слово", "Повторное нажатие — следующая раскладка. Сразу после автоисправления — отмена, и слово запоминается как исключение.", S.PauseKey, v => S.PauseKey = v);
-            r1.Keys = new[] { "Pause" };
-            var r2 = new Row("", "Исправить выделенный текст", "Выделите текст в любой программе и нажмите сочетание — текст будет переписан в другой раскладке.", null);
-            r2.Keys = new[] { "Shift", "+", "Pause" };
-            var r3 = ToggleRow("", "Двойное нажатие Shift", "Удобно на ноутбуках без клавиши Pause: дважды быстро нажмите Shift, чтобы исправить последнее слово.", S.DoubleShift, v => S.DoubleShift = v);
+            var boxes = new List<HotkeyBox>();
+            var getters = new List<Func<string>>();
+            var setters = new List<Action<string>>();
+            Func<string, string, string, Func<string>, Action<string>, Row> hkRow = (glyph, title, desc, get, set) =>
+            {
+                var box = new HotkeyBox { Value = Hotkey.Parse(get()) };
+                boxes.Add(box); getters.Add(get); setters.Add(set);
+                int me = boxes.Count - 1;
+                box.ValueChanged += (o, e) =>
+                {
+                    var v = box.Value;
+                    // одно сочетание — одно действие: снимаем его с других
+                    for (int i = 0; i < boxes.Count; i++)
+                        if (i != me && boxes[i].Value.Same(v))
+                        {
+                            boxes[i].Value = new Hotkey(); setters[i]("");
+                            boxes[i].Warn("Сочетание отдано другому действию");
+                        }
+                    set(v.ToString());
+                    S.Save();
+                    app.Switcher.LoadHotkeys();
+                    app.RefreshTray();
+                };
+                return new Row(glyph, title, desc, box);
+            };
+            list.Add(MakeCard(
+                hkRow("\uE765", "Исправить последнее слово", "Повторное нажатие — следующая раскладка. Сразу после автоисправления — отмена, и слово запоминается как исключение.", () => S.HkLast, v => S.HkLast = v),
+                hkRow("\uE8C8", "Исправить выделенный текст", "Выделите текст в любой программе и нажмите сочетание — текст будет переписан в другой раскладке.", () => S.HkSel, v => S.HkSel = v),
+                hkRow("\uE8E9", "ТЕКСТ КАПСОМ → обычный текст", "«ПРИВЕТ, КАК ДЕЛА?» → «Привет, как дела?». Ещё раз — снова ЗАГЛАВНЫМИ. Без выделения меняется последнее слово.", () => S.HkCase, v => S.HkCase = v),
+                hkRow("\uE8C1", "Включить или выключить автоисправление", "Удобно, например, перед вводом пароля или кода.", () => S.HkAuto, v => S.HkAuto = v)));
+
+            var reset = new FlatBtn("Сбросить", false);
+            reset.Click += (o, e) =>
+            {
+                S.HkLast = "Pause"; S.HkSel = "Shift+Pause"; S.HkCase = "Alt+Pause"; S.HkAuto = "";
+                S.Save(); app.Switcher.LoadHotkeys(); app.RefreshTray();
+                for (int i = 0; i < boxes.Count; i++) boxes[i].Value = Hotkey.Parse(getters[i]());
+            };
+            list.Add(MakeCard(new Row("\uE72C", "Сочетания по умолчанию", "Pause, Shift + Pause и Alt + Pause; переключение автоисправления — без сочетания.", reset)));
+
+            list.Add(Header("Дополнительно"));
+            var r3 = ToggleRow("\uE752", "Двойное нажатие Shift", "Ещё один способ исправить последнее слово — удобно на ноутбуках без клавиши Pause.", S.DoubleShift, v => S.DoubleShift = v);
             r3.Keys = new[] { "Shift", "Shift" };
-            var r4 = new Row("\uE8E9", "ТЕКСТ КАПСОМ → обычный текст", "Выделите текст и нажмите сочетание: «ПРИВЕТ, КАК ДЕЛА?» → «Привет, как дела?». Нажмите ещё раз — снова ЗАГЛАВНЫМИ. Без выделения меняется последнее слово.", null);
-            r4.Keys = new[] { "Alt", "+", "Pause" };
-            list.Add(MakeCard(r1, r2, r4, r3));
-            list.Add(Header("Подсказка"));
-            list.Add(MakeCard(new Row("", "Автоисправление срабатывает на пробеле, Enter и Tab", "Слова с цифрами, адреса почты и ссылки не трогаются. В полях паролей и в программах-исключениях KeyFlip ничего не исправляет.", null)));
+            list.Add(MakeCard(r3));
+            list.Add(Header("Как назначить"));
+            list.Add(MakeCard(new Row("\uE946", "Нажмите на поле и затем нужное сочетание",
+                "Можно использовать Ctrl, Alt, Shift и Win вместе с любой клавишей. Обычным буквам, цифрам и пробелу нужен Ctrl, Alt или Win, чтобы не мешать набору. Backspace или Del в поле — удалить сочетание, Esc — отмена, крестик — очистить. Автоисправление срабатывает на пробеле, Enter и Tab; в полях паролей и в программах-исключениях KeyFlip ничего не исправляет.", null)));
             return list;
         }
 

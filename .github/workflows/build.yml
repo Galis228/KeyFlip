@@ -46,7 +46,7 @@ jobs:
       - name: Tests
         shell: cmd
         run: |
-          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:test\t.exe /resource:dict.dat,dict.dat /r:System.Drawing.dll /r:System.Core.dll /r:System.Windows.Forms.dll src\Engine.cs src\Native.cs test\Test.cs
+          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:test\t.exe /resource:dict.dat,dict.dat /r:System.Drawing.dll /r:System.Core.dll /r:System.Windows.Forms.dll src\Engine.cs src\Native.cs src\Hotkeys.cs src\Controls.cs test\Test.cs
           test\t.exe
 
       - name: Package

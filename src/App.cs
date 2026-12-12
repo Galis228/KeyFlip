@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("KeyFlip")]
 [assembly: System.Reflection.AssemblyProduct("KeyFlip")]
 [assembly: System.Reflection.AssemblyDescription("Автоматический переключатель раскладки")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 
 namespace KeyFlip
 {
@@ -70,6 +70,7 @@ namespace KeyFlip
             invoker = new Control(); invoker.CreateControl();
             Switcher = new Switcher(S, invoker);
             Switcher.Converted += OnConverted;
+            Switcher.Notice += text => { RefreshTray(); if (S.Popup) osd.ShowNear(text, "", "Aa"); };
             AppIcon = MakeAppIcon();
             osd = new Osd();
 
@@ -84,7 +85,12 @@ namespace KeyFlip
             menu.Items.Add("Проверить обновления", null, (s, e) => { OpenSettings("О программе"); CheckUpdates(true); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, (s, e) => ExitThread());
-            menu.Opening += (s, e) => miAuto.Checked = S.AutoSwitch;
+            menu.Opening += (s, e) =>
+            {
+                miAuto.Checked = S.AutoSwitch;
+                var hk = Hotkey.Parse(S.HkAuto);
+                miAuto.ShortcutKeyDisplayString = hk.IsEmpty ? "" : hk.Display;
+            };
 
             tray = new NotifyIcon { ContextMenuStrip = menu, Text = "KeyFlip", Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(null); };
@@ -466,6 +472,7 @@ namespace KeyFlip
             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
             {
                 var h = new RectangleF(x, 0, Width, Height);
+                if (to.Length == 0) { g.DrawString(from, fb, bt, h, sf); return; }
                 g.DrawString(from, ft, bs, h, sf);
                 x += g.MeasureString(from, ft).Width + Th.S(2);
                 g.DrawString("→", ft, bs, new RectangleF(x, 0, Width, Height), sf);

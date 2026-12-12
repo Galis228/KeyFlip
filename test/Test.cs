@@ -6,6 +6,7 @@ static class T {
   static Layout UK = new Layout("uk", "'1234567890-=йцукенгшщзхїґфівапролджєячсмитьбю.", "₴!\"№;%:?*()_+ЙЦУКЕНГШЩЗХЇҐФІВАПРОЛДЖЄЯЧСМИТЬБЮ,");
   static List<Stroke> Keys(string s, Layout l) { var r=new List<Stroke>(); foreach(char c in s){ Stroke k; if(!l.Find(c,out k)) throw new Exception("no "+c); r.Add(k);} return r; }
   static int fails=0;
+  static void HK(string src,string str,string disp,string prob){ var h=Hotkey.Parse(src); bool ok=h.ToString()==str && h.Display==disp && h.Problem()==prob; if(!ok) fails++; Console.WriteLine((ok?"ok   ":"FAIL ")+"hotkey '"+src+"' -> '"+h+"' / "+h.Display+" / "+h.Problem()); }
   static void CF(string w,bool two,bool caps,string expect){ var r=CaseFix.Word(w,"ru",two,caps); bool ok=r==expect; if(!ok) fails++; Console.WriteLine((ok?"ok   ":"FAIL ")+"case "+w+" -> "+(r??"(нет)")); }
   static void TG(string w,string expect){ var r=CaseFix.Toggle(w); bool ok=r==expect; if(!ok) fails++; Console.WriteLine((ok?"ok   ":"FAIL ")+"toggle "+w+" -> "+r); }
   static void Check(string typed, Layout cur, string expect, Layout[] langs, bool cyr=false) {
@@ -43,6 +44,10 @@ static class T {
     CF("HEllo",true,false,"Hello"); CF("США",true,false,null); CF("IPhone",true,false,"Iphone"); CF("ПРи",true,false,"При"); CF("ГРр",true,false,null); CF("Привет",true,false,null);
     CF("пРИВЕТ",false,true,"Привет"); CF("пРИВЕТ!",false,true,"Привет!"); CF("iPHONE",false,true,"Iphone"); CF("ПРИВЕТ",true,true,null); CF("ПРивет",false,false,null);
     TG("ПРИВЕТ, КАК ДЕЛА? ВСЁ ХОРОШО.","Привет, как дела? Всё хорошо."); TG("HELLO, I AM HERE","Hello, I am here"); TG("Привет","ПРИВЕТ"); TG("123","123");
+    HK("Pause","Pause","Pause",""); HK("Shift+Pause","Shift+Pause","Shift + Pause",""); HK("ctrl+alt+K","Ctrl+Alt+K","Ctrl + Alt + K","");
+    HK("Ctrl+Shift+Space","Ctrl+Shift+Space","Ctrl + Shift + Пробел",""); HK("Win+Oemtilde","Win+Oemtilde","Win + `","");
+    HK("Shift+A","Shift+A","Shift + A","С этой клавишей нужен Ctrl, Alt или Win"); HK("Q","Q","Q","С этой клавишей нужен Ctrl, Alt или Win");
+    HK("F9","F9","F9",""); HK("","","не задано",""); HK("Ctrl+","","не задано","");
     Console.WriteLine("fails "+fails);
     Environment.Exit(fails==0?0:1);
   }
