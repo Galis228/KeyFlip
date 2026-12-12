@@ -221,6 +221,14 @@ namespace KeyFlip
         }
 
         // Однобуквенные слова каждого языка
+        /// <summary>Короткое слово целиком заглавными (2–4 буквы) — скорее всего аббревиатура.</summary>
+        public static bool IsAbbreviation(string core)
+        {
+            int letters = 0;
+            foreach (char c in core) { if (char.IsLower(c)) return false; if (char.IsLetter(c)) letters++; }
+            return letters >= 2 && letters <= 4;
+        }
+
         public static string OneLetter(string lang)
         {
             return lang == "en" ? "ai" : lang == "ru" ? "вискуоая" : lang == "uk" ? "віузаояй" : "";
@@ -239,6 +247,7 @@ namespace KeyFlip
             string src = Core(full);
             if (never.Contains(Lexicon.Norm(src))) return null;
             if (src.Length == 1) return DecideOne(keys, cur, langs, preferCyr, never, prevLang, src[0]);
+            if (IsAbbreviation(src)) return null;   // ШІ, США, ЗСУ — не трогаем
             if (full.Length < 2) return null;
             double zs = WordLike(src) ? Lexicon.Zipf(src, cur.Lang) : 0;
             if (src.Length == 1 && "aiAI".IndexOf(src[0]) < 0) zs = 0;

@@ -23,6 +23,7 @@ namespace KeyFlip
         public bool DoubleShift = false;   // двойной Shift — последнее слово
         public bool Sound = true;
         public bool Popup = true;
+        public bool Toasts = true;         // окошко «включено / выключено»
         public bool AutoUpdate = true;
         public string Langs = "en,ru,uk";
         public string ExcludedApps = "";
@@ -77,6 +78,7 @@ namespace KeyFlip
                             case "DoubleShift": s.DoubleShift = b; break;
                             case "Sound": s.Sound = b; break;
                             case "Popup": s.Popup = b; break;
+                            case "Toasts": s.Toasts = b; break;
                             case "AutoUpdate": s.AutoUpdate = b; break;
                             case "Langs": s.Langs = v; break;
                             case "ExcludedApps": s.ExcludedApps = v; break;
@@ -102,7 +104,7 @@ namespace KeyFlip
                 File.WriteAllLines(FilePath, new[] {
                     "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock), "FixAllCaps=" + B(FixAllCaps),
                     "HkLast=" + HkLast, "HkSel=" + HkSel, "HkCase=" + HkCase, "HkAuto=" + HkAuto, "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
-                    "Popup=" + B(Popup), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
+                    "Popup=" + B(Popup), "Toasts=" + B(Toasts), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
                     "ExcludedApps=" + ExcludedApps.Replace("\r", "").Replace("\n", ","), "Fixed=" + Fixed,
                     "SkipVersion=" + SkipVersion });
                 File.WriteAllLines(NeverPath, Never.OrderBy(x => x).ToArray());
@@ -131,7 +133,7 @@ namespace KeyFlip
         public List<Layout> Layouts = new List<Layout>();  // по одной на язык: en / ru / uk
         public readonly List<JournalEntry> Journal = new List<JournalEntry>();
         public event Action<JournalEntry> Converted;
-        public event Action<string> Notice;
+        public event Action<string, bool> Notice;
         Hotkey hkLast = new Hotkey(), hkSel = new Hotkey(), hkCase = new Hotkey(), hkAuto = new Hotkey();
 
         /// <summary>Перечитать сочетания из настроек (после изменения в окне настроек).</summary>
@@ -217,7 +219,8 @@ namespace KeyFlip
         bool lastManual;             // последнее слово уже меняли клавишей
 
         /// <summary>Предыдущее слово, после которого сразу начато текущее (для исправления задним числом).</summary>
-        class PrevWord { public List<Stroke> Keys; public Layout Shown; public string Trail, LangBefore; }
+        class PrevWord { public List<Stroke> Keys; public Layout Shown; public string Trail, LangBefore; public bool CapsShort, SentenceStart; }
+        bool lastCapsShort, lastCapsStart;  // короткое слово с Caps Lock, исправление отложено
         PrevWord prevSnap;
         string lastCaseOrig;         // слово до исправления регистра — для отмены клавишей
 
@@ -357,7 +360,7 @@ namespace KeyFlip
         bool FinishWord(int vk, Layout L)
         {
             var keys = cur; cur = new List<Stroke>();
-            lastKeys = keys; lastShown = L; lastOrig = L; lastAuto = false; lastManual = false;
+            lastKeys = keys; lastShown = L; lastOrig = L; lastAuto = false; lastManual = false; lastCapsShort = false;
             lastTrail = vk == VK_SPACE ? " " : ""; lastValid = L != null;
             var prev = prevSnap; prevSnap = null;
             if (L == null) return false;
@@ -377,10 +380,19 @@ namespace KeyFlip
             string cased = CaseFix.Word(newText, shown.Lang, S.FixTwoCaps, S.FixCapsLock);
             bool capsAccident = cased != null && keys.Count > 0 && keys[0].Caps && S.FixCapsLock
                                 && char.IsLower(core.FirstOrDefault());
+            string capsPrevNew = null;
             if (cased == null && S.FixAllCaps && TypedWithCapsLock(keys, shown))
             {
-                cased = CaseFix.CapsWord(newText, startOfSentence);
-                capsAccident = cased != null;
+                // Короткое слово капсом может быть аббревиатурой (США, ШІ): исправляем его,
+                // только если следом тоже пошёл текст с Caps Lock — тогда и его задним числом.
+                bool run = prev != null && prev.CapsShort;
+                if (!Detector.IsAbbreviation(core) || run)
+                {
+                    cased = CaseFix.CapsWord(newText, startOfSentence);
+                    capsAccident = cased != null;
+                    if (run && cased != null) capsPrevNew = CaseFix.CapsWord(prev.Shown.Render(prev.Keys), prev.SentenceStart);
+                }
+                else { lastCapsShort = true; lastCapsStart = startOfSentence; }
             }
             string beforeCase = newText;
             lastLangBefore = prevWordLang;
@@ -389,7 +401,7 @@ namespace KeyFlip
 
             // Исправление задним числом: «of вы» → «ща вы». Короткое слово вроде «of» само
             // по себе — нормальное английское, но если следом пошёл русский текст, его набрали не в той раскладке.
-            string prevNew = RetroFix(prev, shown, core, target != null);
+            string prevNew = capsPrevNew ?? RetroFix(prev, shown, core, target != null);
             if (prevNew != null && !Native.FocusIsPassword())
             {
                 string prevOld = prev.Shown.Render(prev.Keys);
@@ -421,7 +433,8 @@ namespace KeyFlip
         {
             prevSnap = lastValid && lastKeys != null && lastShown != null && !lastAuto && !lastManual && lastCaseOrig == null
                        && lastTrail.Length > 0 && lastTrail.Trim().Length == 0
-                ? new PrevWord { Keys = lastKeys, Shown = lastShown, Trail = lastTrail, LangBefore = lastLangBefore } : null;
+                ? new PrevWord { Keys = lastKeys, Shown = lastShown, Trail = lastTrail, LangBefore = lastLangBefore,
+                                 CapsShort = lastCapsShort, SentenceStart = lastCapsStart } : null;
             lastValid = false; lastAuto = false; lastCaseOrig = null;
         }
 
@@ -439,6 +452,7 @@ namespace KeyFlip
             string oldW = Detector.Core(p.Shown.Render(p.Keys));
             string full = shown.Render(p.Keys), neu = Detector.Core(full);
             if (neu.Length == 0 || !Detector.WordLike(neu) || Lexicon.Norm(neu) == Lexicon.Norm(oldW)) return null;
+            if (Detector.IsAbbreviation(oldW)) return null;
             if (S.Never.Contains(Lexicon.Norm(oldW)) || S.Never.Contains(Lexicon.Norm(neu))) return null;
             foreach (char c in full) if (char.IsDigit(c)) return null;
             bool word = neu.Length == 1
@@ -497,8 +511,8 @@ namespace KeyFlip
                 ReleaseModifiers();
                 S.AutoSwitch = !S.AutoSwitch;
                 ResetAll();
-                string text = S.AutoSwitch ? "Автоисправление включено" : "Автоисправление выключено";
-                ui.BeginInvoke(new Action(() => { S.Save(); if (Notice != null) Notice(text); }));
+                bool on = S.AutoSwitch;
+                ui.BeginInvoke(new Action(() => { S.Save(); if (Notice != null) Notice("Автоисправление", on); }));
                 return true;
             }
             return false;

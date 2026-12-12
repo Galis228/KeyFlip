@@ -28,7 +28,8 @@ static class Flow {
     }
     return sb.ToString() + (caps ? "  [CapsLock выкл]" : "");
   }
-  static Switcher New(Settings s) { return new Switcher(s, new List<Layout> { EN, RU }); }
+  static Layout UK_ = new Layout("uk", "'1234567890-=йцукенгшщзхїґфівапролджєячсмитьбю.", "₴!\"№;%:?*()_+ЙЦУКЕНГШЩЗХЇҐФІВАПРОЛДЖЄЯЧСМИТЬБЮ,");
+  static Switcher New(Settings s) { return new Switcher(s, new List<Layout> { EN, RU, UK_ }); }
   static void Case(string name, Switcher sw, string typed, Layout l, bool caps, string screenBefore, string expect) {
     Native.Sent = new List<Native.INPUT>(); Native.SimCaps = caps; sw.TestCapsOn = caps;
     var keys = Keys(typed, l, caps);
@@ -47,9 +48,13 @@ static class Flow {
     Case("две заглавные, автопереключение выкл", New(new Settings { AutoSwitch = false }), "ПРивет", RU, false, "", "Привет ");
     Case("caps lock, начало", New(s), "ПРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");
     sw = New(s);
-    Case("caps lock, первое слово", sw, "КАК", RU, true, "", "Как   [CapsLock выкл]");
-    Case("caps lock, середина", sw, "ДЕЛА?", RU, true, "Как ", "Как дела?   [CapsLock выкл]");
+    Case("caps lock, короткое первое слово ждёт", sw, "КАК", RU, true, "", "КАК ");
+    Case("caps lock, следом капс — оба исправлены", sw, "ДЕЛА?", RU, true, "КАК ", "Как дела?   [CapsLock выкл]");
     Case("caps lock, после ?", sw, "ХОРОШО", RU, true, "Как дела? ", "Как дела? Хорошо   [CapsLock выкл]");
+    sw = New(s);
+    Case("США с Caps Lock", sw, "США", RU, true, "", "США ");
+    Case("дальше обычный текст — США остаётся", sw, "это", RU, false, "США ", "США это ");
+    Case("ШІ через Shift не переводится в IS", New(s), "ШІ", UK_, false, "", "ШІ ");
     Case("пРИВЕТ", New(s), "пРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");
     Case("капс через Shift не трогаем", New(s), "ПРИВЕТ", RU, false, "", "ПРИВЕТ ");
     Case("caps lock + не та раскладка", New(s), "GHBDTN", EN, true, "", "Привет   [CapsLock выкл]");

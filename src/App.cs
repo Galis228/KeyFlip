@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("KeyFlip")]
 [assembly: System.Reflection.AssemblyProduct("KeyFlip")]
 [assembly: System.Reflection.AssemblyDescription("Автоматический переключатель раскладки")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
 
 namespace KeyFlip
 {
@@ -56,6 +56,7 @@ namespace KeyFlip
         readonly ToolStripMenuItem miAuto;
         readonly System.Windows.Forms.Timer poll, updTimer;
         readonly Osd osd;
+        Toast toast;
         SettingsForm settings;
         string shownCode; bool shownAuto; IntPtr shownIcon;
         int layoutCount;
@@ -70,13 +71,14 @@ namespace KeyFlip
             invoker = new Control(); invoker.CreateControl();
             Switcher = new Switcher(S, invoker);
             Switcher.Converted += OnConverted;
-            Switcher.Notice += text => { RefreshTray(); if (S.Popup) osd.ShowNear(text, "", "Aa"); };
+            toast = new Toast();
+            Switcher.Notice += (title, on) => { RefreshTray(); ShowToggle(title, on, null, false); };
             AppIcon = MakeAppIcon();
             osd = new Osd();
 
             menu = new ContextMenuStrip { Renderer = new MenuRenderer(), Font = new Font(Th.Ui, 9.5f) };
             var head = new ToolStripMenuItem("KeyFlip " + Updater.CurrentText) { Enabled = false };
-            miAuto = new ToolStripMenuItem("Автоисправление", null, (s, e) => { S.AutoSwitch = !S.AutoSwitch; S.Save(); RefreshTray(); });
+            miAuto = new ToolStripMenuItem("Автоисправление", null, (s, e) => { S.AutoSwitch = !S.AutoSwitch; S.Save(); RefreshTray(); ShowToggle("Автоисправление", S.AutoSwitch, null, false); });
             menu.Items.Add(head);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(miAuto);
@@ -185,6 +187,13 @@ namespace KeyFlip
                 shownIcon = h;
             }
             tray.Text = "KeyFlip — " + (S.AutoSwitch ? "автоисправление включено" : "автоисправление выключено");
+        }
+
+        /// <summary>Окошко «функция включена / выключена». force — показать, даже если уведомления выключены.</summary>
+        public void ShowToggle(string title, bool on, Form anchor, bool force)
+        {
+            if (!S.Toasts && !force) return;
+            try { toast.ShowState(title, on, anchor); } catch { }
         }
 
         void OpenSettings(string page)

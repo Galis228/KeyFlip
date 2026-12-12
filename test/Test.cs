@@ -45,6 +45,7 @@ static class T {
     Check("s",EN,"і",enuk); Check("s",EN,"s",enru); Check("a",EN,"a",enru); Check("i",EN,"i",enru); Check("x",EN,"x",enru);
     Check("ф",RU,"a",enru); Check("ш",RU,"i",enru); Check("я",RU,"я",enru); Check("в",UK,"в",enuk); Check("ы",RU,"ы",enru);
     Check("z",EN,"я",all);
+    Check("ШІ",UK,"ШІ",all); Check("ЫШ",RU,"ЫШ",all); Check("США",RU,"США",all); Check("ЗСУ",UK,"ЗСУ",all); Check("GHBDTN",EN,"ПРИВЕТ",enru); Check("Ші",UK,"Is",all);
     CF("ПРивет",true,false,"Привет"); CF("ПРивет,",true,false,"Привет,"); CF("ПРограммирование",true,false,"Программирование");
     CF("HEllo",true,false,"Hello"); CF("США",true,false,null); CF("IPhone",true,false,"Iphone"); CF("ПРи",true,false,"При"); CF("ГРр",true,false,null); CF("Привет",true,false,null);
     CF("пРИВЕТ",false,true,"Привет"); CF("пРИВЕТ!",false,true,"Привет!"); CF("iPHONE",false,true,"Iphone"); CF("ПРИВЕТ",true,true,null); CF("ПРивет",false,false,null);
