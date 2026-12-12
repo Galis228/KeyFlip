@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("KeyFlip")]
 [assembly: System.Reflection.AssemblyProduct("KeyFlip")]
 [assembly: System.Reflection.AssemblyDescription("Автоматический переключатель раскладки")]
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
 
 namespace KeyFlip
 {

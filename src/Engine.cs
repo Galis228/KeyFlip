@@ -205,7 +205,7 @@ namespace KeyFlip
             return s.Substring(a, b - a);
         }
 
-        static bool WordLike(string t)
+        public static bool WordLike(string t)
         {
             if (t.Length == 0) return false;
             foreach (char c in t) if (!char.IsLetter(c) && c != '\'' && c != '-' && c != '’') return false;
@@ -221,7 +221,7 @@ namespace KeyFlip
         }
 
         // Однобуквенные слова каждого языка
-        static string OneLetter(string lang)
+        public static string OneLetter(string lang)
         {
             return lang == "en" ? "ai" : lang == "ru" ? "вискуоая" : lang == "uk" ? "віузаояй" : "";
         }

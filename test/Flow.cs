@@ -63,6 +63,22 @@ static class Flow {
     sw = New(s);
     Case("русское слово", sw, "кот", RU, false, "", "кот ");
     Case("ghbdtn после русского", sw, "b", EN, false, "кот ", "кот и ");
+    sw = New(s);
+    Case("of — обычное английское", sw, "of", EN, false, "", "of ");
+    Case("of вы → ща вы", sw, "ds", EN, false, "of ", "ща вы ");
+    sw = New(s);
+    Case("ye → ну (по словарю)", sw, "ye", EN, false, "", "ну ");
+    sw = New(s);
+    Case("of", sw, "of", EN, false, "", "of ");
+    Case("of + «вы» набрано по-русски → ща вы", sw, "вы", RU, false, "of ", "ща вы ");
+    sw = New(s);
+    Case("the", sw, "the", EN, false, "", "the ");
+    Case("list", sw, "list", EN, false, "the ", "the list ");
+    Case("of", sw, "of", EN, false, "the list ", "the list of ");
+    Case("of + русское не трогаем (до него английский)", sw, "dtotq", EN, false, "the list of ", "the list of вещей ");
+    sw = New(s);
+    Case("hello", sw, "hello", EN, false, "", "hello ");
+    Case("hello мир — hello не трогаем", sw, "vbh", EN, false, "hello ", "hello мир ");
     // отмена клавишей
     sw = New(s);
     Case("caps lock для отмены", sw, "ПРИВЕТ", RU, true, "", "Привет   [CapsLock выкл]");

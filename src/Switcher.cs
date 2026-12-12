@@ -179,7 +179,7 @@ namespace KeyFlip
         public Layout SwitchedTo;
 
         /// <summary>Для тестов: слово из нажатий, затем разделитель vk.</summary>
-        public bool TestWord(List<Stroke> keys, Layout l, int vk) { cur = keys; return FinishWord(vk, l); }
+        public bool TestWord(List<Stroke> keys, Layout l, int vk) { BeginWord(); cur = keys; return FinishWord(vk, l); }
         public bool TestCapsOn { get { return capsOn; } set { capsOn = value; } }
         public void TestPause() { ConvertLast(); }
 
@@ -213,9 +213,15 @@ namespace KeyFlip
 
         bool sentenceStart = true;   // следующее слово начинает предложение
         string prevWordLang;         // язык предыдущего слова (null — неизвестно)
+        string lastLangBefore;       // язык слова перед последним
+        bool lastManual;             // последнее слово уже меняли клавишей
+
+        /// <summary>Предыдущее слово, после которого сразу начато текущее (для исправления задним числом).</summary>
+        class PrevWord { public List<Stroke> Keys; public Layout Shown; public string Trail, LangBefore; }
+        PrevWord prevSnap;
         string lastCaseOrig;         // слово до исправления регистра — для отмены клавишей
 
-        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; prevWordLang = null; }
+        void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; prevWordLang = null; prevSnap = null; }
 
         bool IsExcluded(IntPtr hwnd)
         {
@@ -337,7 +343,7 @@ namespace KeyFlip
             if (L.Char(st) == '\0') { ResetAll(); return false; }
             if (cur.Count == 0)
             {
-                lastValid = false; lastAuto = false; lastCaseOrig = null;
+                BeginWord();
                 capsOn = Native.CapsOn();   // сверяемся с системой в начале каждого слова
                 st.Caps = capsOn;
                 if (L.Char(st) == '\0') { ResetAll(); return false; }
@@ -351,8 +357,9 @@ namespace KeyFlip
         bool FinishWord(int vk, Layout L)
         {
             var keys = cur; cur = new List<Stroke>();
-            lastKeys = keys; lastShown = L; lastOrig = L; lastAuto = false;
+            lastKeys = keys; lastShown = L; lastOrig = L; lastAuto = false; lastManual = false;
             lastTrail = vk == VK_SPACE ? " " : ""; lastValid = L != null;
+            var prev = prevSnap; prevSnap = null;
             if (L == null) return false;
 
             Layout target = null;
@@ -376,8 +383,25 @@ namespace KeyFlip
                 capsAccident = cased != null;
             }
             string beforeCase = newText;
+            lastLangBefore = prevWordLang;
             foreach (char ch in core) if (char.IsLetter(ch)) { prevWordLang = shown.Lang; break; }
             if (cased != null) { newText = cased; SetCase(keys, shown, newText); }
+
+            // Исправление задним числом: «of вы» → «ща вы». Короткое слово вроде «of» само
+            // по себе — нормальное английское, но если следом пошёл русский текст, его набрали не в той раскладке.
+            string prevNew = RetroFix(prev, shown, core, target != null);
+            if (prevNew != null && !Native.FocusIsPassword())
+            {
+                string prevOld = prev.Shown.Render(prev.Keys);
+                Replace(prevOld.Length + prev.Trail.Length + oldText.Length, prevNew + prev.Trail + newText, vk);
+                if (capsAccident && capsOn) TurnOffCaps();
+                if (target != null) SwitchTo(target);
+                lastCaseOrig = null; lastShown = shown; lastAuto = false; lastManual = true;
+                if (vk != VK_SPACE) lastValid = false;
+                if (shown.Lang != "en") preferCyr = shown.Lang;
+                Report(prevOld + prev.Trail + oldText, prevNew + prev.Trail + newText, shown, true);
+                return true;
+            }
             if (target == null && cased == null) return false;
             if (Native.FocusIsPassword()) return false;
 
@@ -390,6 +414,37 @@ namespace KeyFlip
             if (target != null && target.Lang != "en") preferCyr = target.Lang;
             Report(oldText, newText, shown, true);
             return true;
+        }
+
+        /// <summary>Начало нового слова: запоминаем предыдущее, если между ними только пробелы.</summary>
+        void BeginWord()
+        {
+            prevSnap = lastValid && lastKeys != null && lastShown != null && !lastAuto && !lastManual && lastCaseOrig == null
+                       && lastTrail.Length > 0 && lastTrail.Trim().Length == 0
+                ? new PrevWord { Keys = lastKeys, Shown = lastShown, Trail = lastTrail, LangBefore = lastLangBefore } : null;
+            lastValid = false; lastAuto = false; lastCaseOrig = null;
+        }
+
+        /// <summary>Новый текст предыдущего слова, если его надо исправить задним числом, иначе null.</summary>
+        string RetroFix(PrevWord p, Layout shown, string core, bool corrected)
+        {
+            if (p == null || !S.AutoSwitch || !Lexicon.Loaded) return null;
+            if (p.Shown.Lang == shown.Lang || p.LangBefore == p.Shown.Lang) return null;  // до него был текст на том же языке
+            if (p.Shown.Lang != "en" && shown.Lang != "en" && !S.CyrToCyr) return null;
+            if (!S.LangOn(p.Shown.Lang)) return null;
+            // текущее слово точно на новом языке
+            if (!Detector.WordLike(core)) return null;
+            if (!corrected && Lexicon.Zipf(core, shown.Lang) == 0) return null;
+            if (!corrected && Lexicon.Zipf(core, p.Shown.Lang) > 0) return null;
+            string oldW = Detector.Core(p.Shown.Render(p.Keys));
+            string full = shown.Render(p.Keys), neu = Detector.Core(full);
+            if (neu.Length == 0 || !Detector.WordLike(neu) || Lexicon.Norm(neu) == Lexicon.Norm(oldW)) return null;
+            if (S.Never.Contains(Lexicon.Norm(oldW)) || S.Never.Contains(Lexicon.Norm(neu))) return null;
+            foreach (char c in full) if (char.IsDigit(c)) return null;
+            bool word = neu.Length == 1
+                ? Detector.OneLetter(shown.Lang).IndexOf(char.ToLowerInvariant(neu[0])) >= 0
+                : Lexicon.Zipf(neu, shown.Lang) >= 3.0;
+            return word ? full : null;
         }
 
         /// <summary>Все буквы слова набраны при включённом Caps Lock и без Shift.</summary>
@@ -512,7 +567,7 @@ namespace KeyFlip
             if (lastCaseOrig != null)
             {   // отмена исправления регистра: вернуть слово как было набрано
                 string now = lastShown.Render(lastKeys), orig = lastCaseOrig;
-                lastCaseOrig = null; lastAuto = false;
+                lastCaseOrig = null; lastAuto = false; lastManual = true;
                 SetCase(lastKeys, lastShown, orig);
                 Replace(now.Length + lastTrail.Length, orig + lastTrail, 0);
                 Report(now, orig, lastShown, false);
@@ -543,6 +598,7 @@ namespace KeyFlip
                 if (target == null) return;
             }
             string newText = target.Render(lastKeys);
+            lastManual = true;
             busy = true;
             try { Replace(shownText.Length + lastTrail.Length, newText + lastTrail, 0); }
             finally { busy = false; }
@@ -566,6 +622,7 @@ namespace KeyFlip
             string res = CaseFix.Toggle(shownText);
             if (res == shownText) return;
             SetCase(lastKeys, lastShown, res);
+            lastManual = true;
             Replace(shownText.Length + lastTrail.Length, res + lastTrail, 0);
             if (capsOn && CaseFix.IsAllUpper(shownText)) TurnOffCaps();
             Report(shownText, res, lastShown, false);
