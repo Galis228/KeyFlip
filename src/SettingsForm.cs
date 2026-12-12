@@ -135,16 +135,10 @@ namespace KeyFlip
             return c;
         }
 
-        const string ToastsTitle = "Уведомления о включении и выключении";
-
         Row ToggleRow(string glyph, string title, string desc, bool value, Action<bool> set)
         {
             var t = new Toggle { Checked = value };
-            t.CheckedChanged += (s, e) =>
-            {
-                set(t.Checked); S.Save(); app.RefreshTray();
-                app.ShowToggle(title, t.Checked, this, title == ToastsTitle);
-            };
+            t.CheckedChanged += (s, e) => { set(t.Checked); S.Save(); app.RefreshTray(); };
             return new Row(glyph, title, desc, t);
         }
 
@@ -168,7 +162,7 @@ namespace KeyFlip
                 ToggleRow("\uE8E9", "ТЕКСТ С CAPS LOCK → обычный текст", "Слово, набранное с включённым Caps Lock, становится обычным («ПРИВЕТ» → «Привет» в начале предложения, иначе «привет»), а Caps Lock выключается. Чтобы писать капсом, держите Shift — такой текст не трогается. Отмена — клавишей исправления последнего слова.", S.FixAllCaps, v => S.FixAllCaps = v),
                 ToggleRow("", "Звук при исправлении", "Короткий мягкий щелчок.", S.Sound, v => S.Sound = v),
                 ToggleRow("", "Всплывающая подсказка", "Показывает у курсора, что именно было исправлено.", S.Popup, v => S.Popup = v),
-                ToggleRow("\uE7E7", ToastsTitle, "Небольшое окошко, когда вы включаете или выключаете функцию — здесь, в меню трея или горячей клавишей.", S.Toasts, v => S.Toasts = v),
+                ToggleRow("\uE718", "Всегда показывать значок на панели задач", "Значок не прячется под стрелку ^ и остаётся на своём месте. Для этого KeyFlip работает из постоянной папки %LOCALAPPDATA%\\Programs\\KeyFlip: по пути к программе Windows запоминает место значка.", S.PinTray, v => { S.PinTray = v; if (v) TrayHome.Pin(); }),
                 ToggleRow("", "Запускать вместе с Windows", null, App.AutostartEnabled, v => App.SetAutostart(v))));
             return list;
         }
@@ -412,7 +406,6 @@ namespace KeyFlip
             Click += (s, e) =>
             {
                 app.S.AutoSwitch = !app.S.AutoSwitch; app.S.Save(); app.RefreshTray(); Invalidate();
-                app.ShowToggle("Автоисправление", app.S.AutoSwitch, FindForm(), false);
             };
         }
         protected override void Dispose(bool disposing) { if (disposing) t.Dispose(); base.Dispose(disposing); }

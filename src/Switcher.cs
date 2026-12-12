@@ -23,7 +23,7 @@ namespace KeyFlip
         public bool DoubleShift = false;   // двойной Shift — последнее слово
         public bool Sound = true;
         public bool Popup = true;
-        public bool Toasts = true;         // окошко «включено / выключено»
+        public bool PinTray = true;        // держать значок на панели задач (Windows 11)
         public bool AutoUpdate = true;
         public string Langs = "en,ru,uk";
         public string ExcludedApps = "";
@@ -78,7 +78,7 @@ namespace KeyFlip
                             case "DoubleShift": s.DoubleShift = b; break;
                             case "Sound": s.Sound = b; break;
                             case "Popup": s.Popup = b; break;
-                            case "Toasts": s.Toasts = b; break;
+                            case "PinTray": s.PinTray = b; break;
                             case "AutoUpdate": s.AutoUpdate = b; break;
                             case "Langs": s.Langs = v; break;
                             case "ExcludedApps": s.ExcludedApps = v; break;
@@ -104,7 +104,7 @@ namespace KeyFlip
                 File.WriteAllLines(FilePath, new[] {
                     "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock), "FixAllCaps=" + B(FixAllCaps),
                     "HkLast=" + HkLast, "HkSel=" + HkSel, "HkCase=" + HkCase, "HkAuto=" + HkAuto, "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
-                    "Popup=" + B(Popup), "Toasts=" + B(Toasts), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
+                    "Popup=" + B(Popup), "PinTray=" + B(PinTray), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
                     "ExcludedApps=" + ExcludedApps.Replace("\r", "").Replace("\n", ","), "Fixed=" + Fixed,
                     "SkipVersion=" + SkipVersion });
                 File.WriteAllLines(NeverPath, Never.OrderBy(x => x).ToArray());

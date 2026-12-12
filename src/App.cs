@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("KeyFlip")]
 [assembly: System.Reflection.AssemblyProduct("KeyFlip")]
 [assembly: System.Reflection.AssemblyDescription("Автоматический переключатель раскладки")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 
 namespace KeyFlip
 {
@@ -24,6 +24,7 @@ namespace KeyFlip
         [STAThread]
         static void Main(string[] args)
         {
+            if (TrayHome.RelaunchFromHome(args)) return;
             bool updated = args.Contains("--updated");
             bool created;
             using (var mutex = new Mutex(true, "KeyFlip_SingleInstance_v1", out created))
@@ -56,7 +57,6 @@ namespace KeyFlip
         readonly ToolStripMenuItem miAuto;
         readonly System.Windows.Forms.Timer poll, updTimer;
         readonly Osd osd;
-        Toast toast;
         SettingsForm settings;
         string shownCode; bool shownAuto; IntPtr shownIcon;
         int layoutCount;
@@ -71,14 +71,13 @@ namespace KeyFlip
             invoker = new Control(); invoker.CreateControl();
             Switcher = new Switcher(S, invoker);
             Switcher.Converted += OnConverted;
-            toast = new Toast();
-            Switcher.Notice += (title, on) => { RefreshTray(); ShowToggle(title, on, null, false); };
+            Switcher.Notice += (title, on) => RefreshTray();
             AppIcon = MakeAppIcon();
             osd = new Osd();
 
             menu = new ContextMenuStrip { Renderer = new MenuRenderer(), Font = new Font(Th.Ui, 9.5f) };
             var head = new ToolStripMenuItem("KeyFlip " + Updater.CurrentText) { Enabled = false };
-            miAuto = new ToolStripMenuItem("Автоисправление", null, (s, e) => { S.AutoSwitch = !S.AutoSwitch; S.Save(); RefreshTray(); ShowToggle("Автоисправление", S.AutoSwitch, null, false); });
+            miAuto = new ToolStripMenuItem("Автоисправление", null, (s, e) => { S.AutoSwitch = !S.AutoSwitch; S.Save(); RefreshTray(); });
             menu.Items.Add(head);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(miAuto);
@@ -97,6 +96,14 @@ namespace KeyFlip
             tray = new NotifyIcon { ContextMenuStrip = menu, Text = "KeyFlip", Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenSettings(null); };
             tray.BalloonTipClicked += (s, e) => { OpenSettings("О программе"); };
+
+            // автозапуск всегда указывает на текущее место программы
+            if (AutostartEnabled) SetAutostart(true);
+            // закрепить значок на панели задач (запись в реестре появляется не сразу)
+            int pinTicks = 0;
+            var pin = new System.Windows.Forms.Timer { Interval = 3000 };
+            pin.Tick += (s, e) => { if (S.PinTray) TrayHome.Pin(); if (++pinTicks >= 10) { pin.Stop(); pin.Dispose(); } };
+            pin.Start();
 
             poll = new System.Windows.Forms.Timer { Interval = 250 };
             poll.Tick += (s, e) => Poll();
@@ -187,13 +194,6 @@ namespace KeyFlip
                 shownIcon = h;
             }
             tray.Text = "KeyFlip — " + (S.AutoSwitch ? "автоисправление включено" : "автоисправление выключено");
-        }
-
-        /// <summary>Окошко «функция включена / выключена». force — показать, даже если уведомления выключены.</summary>
-        public void ShowToggle(string title, bool on, Form anchor, bool force)
-        {
-            if (!S.Toasts && !force) return;
-            try { toast.ShowState(title, on, anchor); } catch { }
         }
 
         void OpenSettings(string page)
@@ -291,13 +291,15 @@ namespace KeyFlip
             }
         }
 
-        public static void SetAutostart(bool on)
+        public static void SetAutostart(bool on) { SetAutostart(on, Application.ExecutablePath); }
+
+        public static void SetAutostart(bool on, string exe)
         {
             try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (on) k.SetValue("KeyFlip", "\"" + Application.ExecutablePath + "\"");
+                    if (on) k.SetValue("KeyFlip", "\"" + exe + "\"");
                     else k.DeleteValue("KeyFlip", false);
                 }
             }
