@@ -24,6 +24,8 @@ namespace KeyFlip
         public bool Sound = true;
         public bool Popup = true;
         public bool PinTray = true;        // держать значок на панели задач (Windows 11)
+        public bool GameSafe = true;       // в полноэкранных играх исправлять только похожее на набор текста
+        public bool GameOff = false;       // совсем не работать в полноэкранных программах
         public bool AutoUpdate = true;
         public string Langs = "en,ru,uk";
         public string ExcludedApps = "";
@@ -79,6 +81,8 @@ namespace KeyFlip
                             case "Sound": s.Sound = b; break;
                             case "Popup": s.Popup = b; break;
                             case "PinTray": s.PinTray = b; break;
+                            case "GameSafe": s.GameSafe = b; break;
+                            case "GameOff": s.GameOff = b; break;
                             case "AutoUpdate": s.AutoUpdate = b; break;
                             case "Langs": s.Langs = v; break;
                             case "ExcludedApps": s.ExcludedApps = v; break;
@@ -104,7 +108,7 @@ namespace KeyFlip
                 File.WriteAllLines(FilePath, new[] {
                     "AutoSwitch=" + B(AutoSwitch), "CyrToCyr=" + B(CyrToCyr), "FixTwoCaps=" + B(FixTwoCaps), "FixCapsLock=" + B(FixCapsLock), "FixAllCaps=" + B(FixAllCaps),
                     "HkLast=" + HkLast, "HkSel=" + HkSel, "HkCase=" + HkCase, "HkAuto=" + HkAuto, "DoubleShift=" + B(DoubleShift), "Sound=" + B(Sound),
-                    "Popup=" + B(Popup), "PinTray=" + B(PinTray), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
+                    "Popup=" + B(Popup), "PinTray=" + B(PinTray), "GameSafe=" + B(GameSafe), "GameOff=" + B(GameOff), "AutoUpdate=" + B(AutoUpdate), "Langs=" + Langs,
                     "ExcludedApps=" + ExcludedApps.Replace("\r", "").Replace("\n", ","), "Fixed=" + Fixed,
                     "SkipVersion=" + SkipVersion });
                 File.WriteAllLines(NeverPath, Never.OrderBy(x => x).ToArray());
@@ -161,6 +165,16 @@ namespace KeyFlip
         bool busy;
         public bool Paused;
 
+        // Игры: клавиши там зажимают (W, A, S, D), жмут аккордами и вперемешку с мышью.
+        // Такой ввод — не текст: слово «портится» и не исправляется до следующего пробела/Enter/щелчка.
+        readonly Dictionary<int, int> downAt = new Dictionary<int, int>();   // vk -> время нажатия, мс
+        bool spoiled;                // текущее «слово» — не набор текста
+        bool fullscreen;             // активное окно — на весь экран (игра)
+        int lastKeyAt, mouseMoves, mouseX, mouseY;
+        const int HoldMs = 350, ChordMs = 200, HeldAtEndMs = 150, GapMs = 1500, MouseMovesMax = 6;
+        public static Func<int> Clock = () => Environment.TickCount;
+        bool Strict { get { return fullscreen && S.GameSafe; } }
+
         public Switcher(Settings s, Control uiInvoker)
         {
             S = s; ui = uiInvoker;
@@ -184,6 +198,10 @@ namespace KeyFlip
         public bool TestWord(List<Stroke> keys, Layout l, int vk) { BeginWord(); cur = keys; return FinishWord(vk, l); }
         public bool TestCapsOn { get { return capsOn; } set { capsOn = value; } }
         public void TestPause() { ConvertLast(); }
+        public bool TestKey(int vk, bool down) { if (down) return KeyDown(vk); KeyUp(vk); return false; }
+        public Layout TestCurrent;
+        public bool TestFullscreen { get { return fullscreen; } set { fullscreen = value; } }
+        public void TestMouseMove(int x, int y) { MouseMove(x, y); }
 
         public void Dispose()
         {
@@ -224,6 +242,29 @@ namespace KeyFlip
         PrevWord prevSnap;
         string lastCaseOrig;         // слово до исправления регистра — для отмены клавишей
 
+        /// <summary>Зажата ли (кроме vk) какая-то клавиша дольше ms.</summary>
+        bool HeldLong(int vk, int now, int ms)
+        {
+            foreach (var d in downAt.ToList())
+            {
+                if (d.Key == vk || now - d.Value <= ms) continue;
+                // отпускание могло потеряться (Ctrl+Alt+Del, окно UAC) — сверяемся с системой
+                if (Native.Sent == null && !Native.IsDown(d.Key)) { downAt.Remove(d.Key); continue; }
+                return true;
+            }
+            return false;
+        }
+
+        void Spoil() { ResetAll(); spoiled = true; }
+
+        void MouseMove(int x, int y)
+        {
+            if (cur.Count == 0 || !Strict) { mouseX = x; mouseY = y; return; }
+            if (Math.Abs(x - mouseX) + Math.Abs(y - mouseY) < 2) return;
+            mouseX = x; mouseY = y;
+            if (++mouseMoves > MouseMovesMax) Spoil();   // в игре мышь двигается, пока жмут клавиши
+        }
+
         void ResetAll() { cur.Clear(); lastValid = false; lastAuto = false; lastCaseOrig = null; sentenceStart = true; prevWordLang = null; prevSnap = null; }
 
         bool IsExcluded(IntPtr hwnd)
@@ -245,7 +286,12 @@ namespace KeyFlip
             {
                 int m = (int)wParam;
                 if (m == Native.WM_LBUTTONDOWN || m == Native.WM_RBUTTONDOWN || m == Native.WM_MBUTTONDOWN || m == Native.WM_XBUTTONDOWN)
-                { ResetAll(); shiftTaps = 0; }
+                { ResetAll(); spoiled = false; shiftTaps = 0; }
+                else if (m == Native.WM_MOUSEMOVE && cur.Count > 0)
+                {
+                    var ms = (Native.MSLLHOOKSTRUCT)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
+                    MouseMove(ms.pt.X, ms.pt.Y);
+                }
             }
             return Native.CallNextHookEx(msHook, nCode, wParam, lParam);
         }
@@ -279,6 +325,13 @@ namespace KeyFlip
 
         void KeyUp(int vk)
         {
+            int t0;
+            if (downAt.TryGetValue(vk, out t0))
+            {
+                downAt.Remove(vk);
+                // букву держали долго — это движение в игре, а не набор
+                if (Clock() - t0 > HoldMs && cur.Any(k => k.Vk == vk)) Spoil();
+            }
             if (vk == VK_LSHIFT) lShift = false;
             else if (vk == VK_RSHIFT) rShift = false;
             else if (vk == VK_SHIFT) lShift = rShift = false;
@@ -312,9 +365,23 @@ namespace KeyFlip
             shiftClean = false;
             if (!IsModifier(vk)) shiftTaps = 0;
 
-            IntPtr hwnd = Native.GetForegroundWindow();
-            if (hwnd != lastHwnd) { ResetAll(); lastHwnd = hwnd; excluded = IsExcluded(hwnd); }
+            int now = Clock();
+            bool repeat = false;
+            if (!IsModifier(vk))
+            {
+                int t0;
+                if (downAt.TryGetValue(vk, out t0)) repeat = true;      // автоповтор: клавишу держат
+                else
+                {
+                    if (downAt.Count > 20) downAt.Clear();            // потерянные отпускания
+                    downAt[vk] = now;
+                }
+            }
+
+            IntPtr hwnd = Native.Foreground();
+            if (hwnd != lastHwnd) { ResetAll(); spoiled = false; lastHwnd = hwnd; excluded = IsExcluded(hwnd); fullscreen = Native.IsFullscreen(hwnd); }
             if (Paused || excluded) return false;
+            if (fullscreen && S.GameOff) { ResetAll(); return false; }
 
             if (!IsModifier(vk) && MatchHotkey(vk)) return true;
             if (IsModifier(vk)) return false;
@@ -330,9 +397,13 @@ namespace KeyFlip
                 return false;
             }
 
-            Layout L = Find(Native.CurrentLayout());
+            Layout L = TestCurrent ?? Find(Native.CurrentLayout());
             if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_TAB)
             {
+                if (repeat) { ResetAll(); spoiled = true; return false; }
+                // буква ещё зажата, когда нажали пробел (W + прыжок) — это игра
+                if (cur.Count > 0 && HeldLong(vk, now, HeldAtEndMs)) Spoil();
+                if (spoiled) { ResetAll(); spoiled = false; return false; }
                 bool sup = false;
                 if (cur.Count > 0) sup = FinishWord(vk, L);
                 else if (lastValid && vk == VK_SPACE) { lastTrail += " "; if (lastTrail.Length > 3) ResetAll(); }
@@ -341,12 +412,20 @@ namespace KeyFlip
                 return sup;
             }
             if (L == null) { ResetAll(); return false; }
+            if (repeat) { Spoil(); return false; }
+            if (spoiled) return false;
+            // аккорд: другая клавиша зажата уже давно (W + D)
+            if (HeldLong(vk, now, ChordMs)) { Spoil(); return false; }
+            if (Strict && cur.Count > 0 && now - lastKeyAt > GapMs) { Spoil(); return false; }
+            lastKeyAt = now;
 
             var st = new Stroke(vk, ShiftHeld || Native.IsDown(VK_SHIFT), capsOn);
             if (L.Char(st) == '\0') { ResetAll(); return false; }
             if (cur.Count == 0)
             {
                 BeginWord();
+                mouseMoves = 0;
+                if (Native.Sent == null) fullscreen = Native.IsFullscreen(hwnd);   // окно могли развернуть на весь экран
                 capsOn = Native.CapsOn();   // сверяемся с системой в начале каждого слова
                 st.Caps = capsOn;
                 if (L.Char(st) == '\0') { ResetAll(); return false; }
@@ -367,7 +446,9 @@ namespace KeyFlip
 
             Layout target = null;
             var enabled = Enabled;
-            if (S.AutoSwitch && Lexicon.Loaded && enabled.Any(x => x.Lang == L.Lang))
+            // в игре одиночная клавиша с пробелом — почти всегда управление, а не слово «я»
+            bool gameLetter = Strict && keys.Count == 1;
+            if (S.AutoSwitch && Lexicon.Loaded && !gameLetter && enabled.Any(x => x.Lang == L.Lang))
                 target = Detector.Decide(keys, L, enabled, preferCyr, S.CyrToCyr, S.Never, prevWordLang);
             if (target == null && L.Lang != "en") preferCyr = L.Lang;
 

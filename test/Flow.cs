@@ -39,6 +39,43 @@ static class Flow {
     bool ok = got == expect; if (!ok) fails++;
     Console.WriteLine((ok ? "ok   " : "FAIL ") + name + ": «" + got + "»" + (ok ? "" : "  ожидалось «" + expect + "»"));
   }
+  static int clock = 100000;
+  // Нажатия: "w+" — нажать, "w-" — отпустить, "w" — нажать и отпустить, "300" — пауза в мс, "_" — пробел, "m" — движение мыши
+  static string Play(Switcher sw, string script) {
+    Native.Sent = new List<Native.INPUT>(); string screen = "";
+    foreach (var tok in script.Split(' ')) {
+      int ms; if (int.TryParse(tok, out ms)) { clock += ms; continue; }
+      if (tok == "m") { sw.TestMouseMove(clock % 1000, clock % 777); clock += 5; continue; }
+      string key = tok.TrimEnd('+', '-'); int vk = key == "_" ? 0x20 : char.ToUpper(key[0]);
+      bool down = !tok.EndsWith("-"), up = !tok.EndsWith("+");
+      if (down) { int before = Native.Sent.Count; bool sup = sw.TestKey(vk, true);
+        if (Native.Sent.Count > before || sup) { screen = Apply(screen); Native.Sent.Clear(); }
+        if (!sup) screen += vk == 0x20 ? " " : key.ToLower(); }
+      clock += 30;
+      if (up) { sw.TestKey(vk, false); clock += 40; }
+    }
+    return screen;
+  }
+  static void G(string name, Switcher sw, bool full, string script, string expect) {
+    sw.TestFullscreen = full; sw.TestCurrent = EN; Native.SimCaps = false; sw.TestCapsOn = false; string got = Play(sw, script);
+    bool ok = got == expect; if (!ok) fails++;
+    Console.WriteLine((ok ? "ok   " : "FAIL ") + name + ": «" + got + "»" + (ok ? "" : "  ожидалось «" + expect + "»"));
+  }
+  static void Games() {
+    Switcher.Clock = () => clock; var s = new Settings();
+    G("обычный набор", New(s), false, "g h b d t n _", "привет ");
+    G("быстрый набор с перекрытием", New(s), false, "g+ h+ g- b+ h- d+ b- t+ d- n+ t- n- _", "привет ");
+    G("набор в чате игры", New(s), true, "g h b d t n _", "привет ");
+    G("зажатая W + пробел (прыжок)", New(s), true, "w+ 400 _ w-", "w ");
+    G("W зажата с автоповтором", New(s), false, "w+ 500 w+ w+ _ w-", "www ");
+    G("аккорд W+D", New(s), false, "w+ 300 d+ 50 _ w- d-", "wd ");
+    G("долгое нажатие буквы", New(s), false, "z+ 500 z- _", "z ");
+    G("одна буква в игре", New(s), true, "z _", "z ");
+    G("одна буква не в игре", New(s), false, "z _", "я ");
+    G("мышь во время слова в игре", New(s), true, "g h m m m m m m m m b d t n _", "ghbdtn ");
+    G("долгие паузы в игре", New(s), true, "g 2000 h 2000 b d t n _", "ghbdtn ");
+    G("после порченого — снова работает", New(s), true, "w+ 500 w+ _ w- g h b d t n _", "ww привет ");
+  }
   static void Main() {
     Console.OutputEncoding = Encoding.UTF8; Lexicon.Load(); Native.Sent = new List<Native.INPUT>();
     var s = new Settings(); var sw = New(s);
@@ -91,6 +128,8 @@ static class Flow {
     string undo = Apply("Привет ");
     bool okU = undo == "ПРИВЕТ "; if (!okU) fails++;
     Console.WriteLine((okU ? "ok   " : "FAIL ") + "отмена: «" + undo + "»");
+    // ---- игры: ввод по клавишам с часами
+    Games();
     Console.WriteLine("flow fails " + fails);
     Environment.Exit(fails == 0 ? 0 : 1);
   }

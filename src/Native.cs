@@ -9,7 +9,7 @@ namespace KeyFlip
     {
         public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
         public const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
-        public const int WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207, WM_XBUTTONDOWN = 0x20B;
+        public const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207, WM_XBUTTONDOWN = 0x20B;
         public const int WM_INPUTLANGCHANGEREQUEST = 0x50;
         public const uint LLKHF_INJECTED = 0x10;
         public const uint KEYEVENTF_KEYUP = 0x2, KEYEVENTF_UNICODE = 0x4;
@@ -44,6 +44,12 @@ namespace KeyFlip
         public struct POINT { public int X, Y; }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public IntPtr dwExtraInfo; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct GUITHREADINFO
         {
             public int cbSize, flags;
@@ -63,6 +69,10 @@ namespace KeyFlip
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
 
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+        [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
         [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int n, [Out] IntPtr[] list);
@@ -129,6 +139,31 @@ namespace KeyFlip
         {
             hwnd = GetForegroundWindow();
             return GetWindowThreadProcessId(hwnd, out pid);
+        }
+
+        public static IntPtr Foreground() { return Sent != null ? IntPtr.Zero : GetForegroundWindow(); }
+
+        /// <summary>Окно на весь экран (полноэкранная игра, видео, презентация)?</summary>
+        public static bool IsFullscreen(IntPtr hwnd)
+        {
+            if (Sent != null || hwnd == IntPtr.Zero) return false;
+            try
+            {
+                int st;
+                if (SHQueryUserNotificationState(out st) == 0 && st == 3) return true;   // QUNS_RUNNING_D3D_FULL_SCREEN
+                var sb = new StringBuilder(64);
+                GetClassName(hwnd, sb, 64);
+                string cls = sb.ToString();
+                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;   // рабочий стол
+                if ((GetWindowLong(hwnd, -16) & 0x00C00000) == 0x00C00000) return false;           // обычное окно с заголовком (развёрнутое)
+                RECT r;
+                if (!GetWindowRect(hwnd, out r)) return false;
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi)) return false;
+                var m = mi.rcMonitor;
+                return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
+            }
+            catch { return false; }
         }
 
         public static IntPtr CurrentLayout()
